@@ -110,6 +110,7 @@
 :root[data-design="ide"][data-palette="contrast"][data-theme="light"] { --bg: #ffffff; --panel: #ffffff; --panel2: #f0f0f0; --text: #000000; --muted: #333333; --faint: #3d3d3d; --line: #8a8a8a; --line2: #5c5c5c; --accent: #003fc1; --accent-hover: #00309a; --accent-soft: #e3ebff; --on-accent: #ffffff; --code-bg: #fafafa; color-scheme: light; }
 /* /ПАЛИТРЫ */
 /* ===== общее ===== */
+:root { --ease: cubic-bezier(.2, .7, .2, 1); }
 * { box-sizing: border-box; }
 html, body { margin: 0; }
 html { -webkit-text-size-adjust: 100%; }
@@ -126,8 +127,9 @@ th { background: var(--panel2); font-weight: 600; }
 h1, h2, h3, h4 { line-height: 1.25; overflow-wrap: break-word; hyphens: auto; }  /* длинные русские слова на узком экране переносятся */
 hr { border: none; border-top: 1px solid var(--line); margin: 20px 0; }
 blockquote { margin: 12px 0; padding: 8px 16px; border-left: 3px solid var(--accent); background: var(--accent-soft); border-radius: 0 var(--r-sm) var(--r-sm) 0; }
-button { font: 700 15px/1.3 var(--font); cursor: pointer; border-radius: var(--btn-r); border: var(--bw) solid var(--line2); background: var(--panel); color: var(--text); padding: 9px 16px; transition: background-color .12s, border-color .12s, color .12s; }
+button { font: 700 15px/1.3 var(--font); cursor: pointer; border-radius: var(--btn-r); border: var(--bw) solid var(--line2); background: var(--panel); color: var(--text); padding: 9px 16px; transition: background-color .12s, border-color .12s, color .12s, transform .12s var(--ease); }
 button:hover { border-color: var(--accent); }
+button:active:not(:disabled) { transform: translateY(1px) scale(.985); }
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 button.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); color: var(--on-accent); }
 button:disabled, button:disabled:hover { opacity: .5; cursor: default; }
@@ -143,13 +145,17 @@ input:focus, textarea:focus, select:focus { outline: none; border-color: var(--a
 /* шапка */
 .top { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 12px; height: var(--top-h); padding: 0 18px; background: var(--bg); border-bottom: 1px solid var(--line); }
 .top .brand { display: flex; align-items: center; gap: 10px; font: 700 18px var(--display); white-space: nowrap; cursor: pointer; min-width: 0; overflow: hidden; }
-.top .brand .logo { flex: none; width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; background: var(--accent); color: var(--on-accent); font-size: 15px; }
+.top .brand .logo { flex: none; width: 32px; height: 32px; display: block; transition: transform .35s var(--ease); }
+.top .brand:hover .logo { transform: rotate(-8deg) scale(1.05); }
+.top .brand:focus-visible { border-radius: 8px; }
+/* знак — как у платформы и значка вкладки: четыре бита, два горят */
+.logo .lb { fill: var(--accent); } .logo .on { fill: var(--bit); } .logo .off { fill: var(--on-accent); opacity: .35; }
 .top .brand small { font: 500 13px var(--font); color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
 .top .grow { flex: 1; }
 .top .score { white-space: nowrap; color: var(--muted); font-size: 14px; display: flex; align-items: center; gap: 10px; }
 .top .score b { color: var(--text); font-variant-numeric: tabular-nums; }
 .top .score .mini { width: 72px; height: 6px; border-radius: 3px; background: var(--panel2); overflow: hidden; }
-.top .score .mini > i { display: block; height: 100%; background: var(--ok); }
+.top .score .mini > i { display: block; height: 100%; background: var(--ok); transition: width .6s var(--ease); }
 .top button { padding: 7px 14px; white-space: nowrap; flex: none; font-size: 14px; }
 #moreBtn, .menu-btn { width: 38px; padding: 7px 0; font-size: 18px; line-height: 1; }
 .menu-btn { display: none; }
@@ -160,7 +166,8 @@ body.bare #toolsBtn { display: none; }   /* на экране входа инс�
 .layout { display: grid; grid-template-columns: 300px minmax(0, 1fr); min-height: calc(100vh - var(--top-h)); }
 nav.side { border-right: 1px solid var(--line); background: var(--panel); padding: 12px 10px 48px; overflow-y: auto; position: sticky; top: var(--top-h); height: calc(100vh - var(--top-h)); scrollbar-width: thin; }
 main { padding: 28px 40px 96px; width: 100%; min-width: 0; margin: 0 auto; max-width: 940px; }
-.scrim { display: none; }
+/* затемнение под выдвижным меню: плавно появляется и исчезает (правила открытия — ниже, в медиа и в «Ключе») */
+.scrim { position: fixed; inset: var(--top-h) 0 0 0; background: rgba(10,13,20,.45); z-index: 25; opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .26s ease, visibility 0s linear .26s; }
 .status { display: none; }
 
 /* меню курса (общая разметка, оформления меняют вид) */
@@ -177,7 +184,7 @@ main { padding: 28px 40px 96px; width: 100%; min-width: 0; margin: 0 auto; max-w
 .side .wp { font-size: 12.5px; color: var(--faint); font-variant-numeric: tabular-nums; line-height: 20px; }
 .side .wp.full { color: var(--ok); }
 .side .wbar { grid-column: 2 / 4; height: 3px; border-radius: 2px; background: var(--panel2); overflow: hidden; margin-top: 4px; }
-.side .wbar > i { display: block; height: 100%; background: var(--ok); }
+.side .wbar > i { display: block; height: 100%; background: var(--ok); transition: width .6s var(--ease); }
 .side .wk.closed a.ls, .side .wk.closed .files { display: none; }
 .side a.ls { display: flex; gap: 10px; align-items: flex-start; padding: 6px 10px 6px 12px; margin-left: 12px; border-left: 2px solid var(--line); color: var(--muted); text-decoration: none; font-size: 14px; line-height: 1.4; }
 .side a.ls:hover { color: var(--text); background: var(--panel2); }
@@ -270,19 +277,31 @@ details.run textarea { width: 100%; min-height: 70px; margin-top: 8px; font-fami
 .stepnav { display: none; }
 
 /* окна, меню, уведомления */
-.modal { position: fixed; inset: 0; background: rgba(10,13,20,.55); display: grid; place-items: center; z-index: 50; padding: 16px; }
-.modal .box { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 24px 26px; width: min(560px, 100%); max-height: 90vh; overflow: auto; box-shadow: var(--shadow-lg); }
+.modal { position: fixed; inset: 0; background: rgba(10,13,20,.6); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); display: grid; place-items: center; z-index: 50; padding: 16px; animation: fade-in .2s ease both; }
+.modal .box { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 24px 26px; width: min(560px, 100%); max-height: 90vh; max-height: 90dvh; overflow: auto; box-shadow: var(--shadow-lg); animation: modal-in .3s var(--ease) both; overscroll-behavior: contain; }
+@media (max-width: 600px) { .modal .box { padding: 20px 18px; } }
 .modal .box.wide { width: min(880px, 100%); }
 .modal h2 { margin-top: 0; font-family: var(--display); }
 .modal textarea { width: 100%; min-height: 320px; font-family: var(--mono); font-size: 13px; }
 .modal.zoom { cursor: zoom-out; }
 .modal.zoom img { max-width: 100%; max-height: 92vh; background: #fff; border-radius: var(--r-sm); padding: 10px; }
-.menu { position: fixed; right: 12px; top: calc(var(--top-h) - 4px); background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-sm); box-shadow: var(--shadow-lg); padding: 6px; display: flex; flex-direction: column; min-width: 260px; z-index: 40; }
+.menu { position: fixed; right: 12px; top: calc(var(--top-h) - 4px); background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-sm); box-shadow: var(--shadow-lg); padding: 6px; display: flex; flex-direction: column; min-width: 260px; max-width: calc(100vw - 24px); max-height: calc(100dvh - var(--top-h) - 12px); overflow-y: auto; z-index: 40; transform-origin: top right; animation: pop-in .16s var(--ease) both; }
 .menu button { border: none; text-align: left; background: none; padding: 9px 12px; border-radius: 6px; color: var(--text); font-weight: 500; }
+.menu button:active:not(:disabled) { transform: none; }
 .menu button:hover { background: var(--panel2); }
 .menu .mh { font-size: 12px; font-weight: 700; color: var(--faint); padding: 8px 12px 2px; }
 .menu .sep { border-top: 1px solid var(--line); margin: 6px 0; }
-.toast { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); background: var(--text); color: var(--bg); padding: 10px 18px; border-radius: 10px; z-index: 60; font-size: 14.5px; box-shadow: var(--shadow-lg); max-width: calc(100vw - 32px); }
+.toast { position: fixed; bottom: calc(22px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); background: var(--text); color: var(--bg); padding: 10px 18px; border-radius: 10px; z-index: 60; font-size: 14.5px; box-shadow: var(--shadow-lg); max-width: calc(100vw - 32px);
+  animation: toast-in .28s var(--ease), toast-out .3s ease-in 3.2s forwards; }
+:root[data-design="ide"] .toast { bottom: calc(40px + env(safe-area-inset-bottom)); }   /* над строкой состояния */
+@keyframes fade-in { from { opacity: 0; } }
+@keyframes modal-in { from { opacity: 0; transform: translateY(14px) scale(.98); } }
+@keyframes pop-in { from { opacity: 0; transform: translateY(-4px) scale(.97); } }
+@keyframes toast-in { from { opacity: 0; transform: translate(-50%, 12px); } }
+@keyframes toast-out { to { opacity: 0; transform: translate(-50%, 8px); } }
+@keyframes step-in { from { opacity: 0; transform: translateX(18px); } }
+@keyframes step-back { from { opacity: 0; transform: translateX(-18px); } }
+@keyframes rise { from { opacity: 0; transform: translateY(10px); } }
 .who { font-size: 14px; color: var(--muted); white-space: nowrap; }
 .who b { color: var(--text); }
 /* выбор оформления */
@@ -335,8 +354,8 @@ table.grade.dl .src, table.grade.hist td { white-space: normal; }
 .tile span { font-size: 13.5px; color: var(--muted); }
 .badge.late { background: var(--bad-soft); color: var(--bad); }
 #main > h2 { margin-top: 26px; margin-bottom: 10px; font: 700 19px/1.3 var(--display); }
-.ptabs { display: flex; flex-wrap: nowrap; align-items: center; gap: 2px; margin: 14px 0 6px; border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: thin; }
-.ptabs a { padding: 9px 12px; color: var(--muted); text-decoration: none; font-weight: 600; border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; flex: none; }
+.ptabs { display: flex; flex-wrap: nowrap; align-items: center; gap: 2px; margin: 14px 0 18px; border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: thin; }
+.ptabs a { padding: 9px 12px; color: var(--muted); text-decoration: none; font-weight: 600; border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; flex: none; transition: color .15s, border-color .15s; }
 .ptabs > button { flex: none; white-space: nowrap; }
 .ptabs a:hover { color: var(--text); }
 .ptabs a.on { color: var(--accent); border-bottom-color: var(--accent); }
@@ -495,9 +514,10 @@ body.bare main { max-width: 620px; padding-top: 12vh; }
 
 @media (max-width: 860px) {
   .layout { grid-template-columns: minmax(0, 1fr); }
-  nav.side { position: fixed; left: 0; top: var(--top-h); width: min(330px, 88vw); z-index: 30; transform: translateX(-105%); transition: transform .22s ease; box-shadow: var(--shadow-lg); }
-  body.nav-open nav.side { transform: none; }
-  body.nav-open .scrim { display: block; position: fixed; inset: var(--top-h) 0 0 0; background: rgba(10,13,20,.45); z-index: 25; }
+  /* закрытое меню скрыто и для клавиатуры (visibility), иначе Tab уходит в невидимые ссылки */
+  nav.side { position: fixed; left: 0; top: var(--top-h); width: min(330px, 88vw); z-index: 30; transform: translateX(-105%); visibility: hidden; transition: transform .26s var(--ease), visibility 0s linear .26s; box-shadow: var(--shadow-lg); }
+  body.nav-open nav.side { transform: none; visibility: visible; transition: transform .26s var(--ease), visibility 0s; }
+  body.nav-open .scrim { opacity: 1; visibility: visible; pointer-events: auto; transition: opacity .26s ease, visibility 0s; }
   .menu-btn { display: inline-block; }
   main { padding: 20px 16px 96px; }
   .top { padding: 0 10px; gap: 8px; }
@@ -512,31 +532,34 @@ body.bare main { max-width: 620px; padding-top: 12vh; }
 }
 @media (max-width: 900px) { .top .score .nm { display: none; } }   /* имя — в кабинете; рядом с кнопкой «Инструменты» оно не помещается */
 @media (max-width: 520px) { .top button { padding: 7px 11px; } }
-@media (max-width: 400px) { .top .brand > span:not(.logo) { display: none; } }
+@media (max-width: 400px) { .top .brand > span:not(.logo) { display: none; } :root[data-design="ide"] .top .brand > span:not(.logo) { display: inline; } }   /* в «Рабочем месте» знака нет — остаётся «мобак/» */
 
 /* ===== ОФОРМЛЕНИЕ «КЛЮЧ» ===== */
 /* меню курса — выдвижное на любой ширине; урок — по одному шагу, кнопки снизу под пальцем */
 :root[data-design="key"] .layout { grid-template-columns: minmax(0, 1fr); }
-:root[data-design="key"] nav.side { position: fixed; left: 0; top: var(--top-h); width: min(340px, 88vw); z-index: 30; transform: translateX(-105%); transition: transform .22s ease; box-shadow: var(--shadow-lg); }
-:root[data-design="key"] body.nav-open nav.side { transform: none; }
-:root[data-design="key"] body.nav-open .scrim { display: block; position: fixed; inset: var(--top-h) 0 0 0; background: rgba(10,13,20,.45); z-index: 25; }
+:root[data-design="key"] nav.side { position: fixed; left: 0; top: var(--top-h); width: min(340px, 88vw); z-index: 30; transform: translateX(-105%); visibility: hidden; transition: transform .26s var(--ease), visibility 0s linear .26s; box-shadow: var(--shadow-lg); }
+:root[data-design="key"] body.nav-open nav.side { transform: none; visibility: visible; transition: transform .26s var(--ease), visibility 0s; }
+:root[data-design="key"] body.nav-open .scrim { opacity: 1; visibility: visible; pointer-events: auto; transition: opacity .26s ease, visibility 0s; }
 :root[data-design="key"] .menu-btn { display: inline-block; }
-:root[data-design="key"] .top { border-bottom: none; }
-:root[data-design="key"] .top .brand { text-transform: lowercase; }
+/* шапка без линии, но при прокрутке отделяется от содержимого мягкой тенью (класс scrolled ставит скрипт) */
+:root[data-design="key"] .top { border-bottom: 1px solid transparent; transition: border-color .2s, box-shadow .2s; }
+:root[data-design="key"] body.scrolled .top { border-bottom-color: var(--line); box-shadow: 0 6px 18px -14px rgba(0,0,0,.45); }
 :root[data-design="key"] .top .brand small { display: none; }
 :root[data-design="key"] main { max-width: 1120px; }
 :root[data-design="key"] main.in-lesson { max-width: 800px; }
 :root[data-design="key"] h1, :root[data-design="key"] h2, :root[data-design="key"] h3 { letter-spacing: -.01em; }
 :root[data-design="key"] .lesson-h { font-size: clamp(22px, 3vw, 30px); }
 :root[data-design="key"] .stepbar { position: sticky; top: var(--top-h); z-index: 6; background: var(--bg); flex-wrap: nowrap; gap: 5px; padding: 10px 0; margin: 6px 0 14px; }
-:root[data-design="key"] .stepbar a { flex: 1; height: 10px; border-radius: 5px; background: var(--line); min-width: 0; }
+:root[data-design="key"] .stepbar a { flex: 1; height: 10px; border-radius: 5px; background: var(--line); min-width: 0; transition: background-color .35s ease, box-shadow .2s ease, transform .15s var(--ease); }
+:root[data-design="key"] .stepbar a:hover { transform: scaleY(1.3); }
 :root[data-design="key"] .stepbar a:not(.task) { flex: .45; }
 :root[data-design="key"] .stepbar a.full { background: var(--ok); }
 :root[data-design="key"] .stepbar a.part { background: var(--warn); }
 :root[data-design="key"] .stepbar a.cur { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent); }
 :root[data-design="key"] .stepbar .sn { display: none; }
 :root[data-design="key"] .step { display: none; flex-direction: column; border-radius: 24px; padding: 26px 30px 0; }
-:root[data-design="key"] .step.cur { display: flex; }
+:root[data-design="key"] .step.cur { display: flex; animation: step-in .32s var(--ease) both; }
+:root[data-design="key"] main[data-dir="back"] .step.cur { animation-name: step-back; }
 :root[data-design="key"] .step > *, :root[data-design="key"] .step .work > * { order: 0; }
 :root[data-design="key"] .step .result { order: 1; }
 :root[data-design="key"] .step > .actions, :root[data-design="key"] .step .work > .actions { order: 2; }
@@ -576,7 +599,9 @@ body.bare main { max-width: 620px; padding-top: 12vh; }
 .bit { position: relative; width: 34px; height: 40px; border-radius: 9px; display: grid; place-items: center; font: 700 15px var(--mono); background: var(--code-bg); color: var(--muted); border: 1.5px solid var(--line); text-decoration: none; }
 .bit.on { background: var(--bit); color: var(--bit-ink); border-color: var(--bit); }
 .bit.half { background: linear-gradient(0deg, var(--bit) 42%, var(--code-bg) 42%); color: var(--text); border-color: var(--bit); }
-.bit:hover { border-color: var(--accent); z-index: 1; }
+.bit { transition: transform .15s var(--ease), border-color .15s; }
+.bit:hover { border-color: var(--accent); z-index: 1; transform: translateY(-2px); }
+.bit .w { pointer-events: none; }
 .bit .w { position: absolute; top: -9px; left: -3px; font: 700 10px var(--font); background: var(--accent); color: var(--on-accent); border-radius: 5px; padding: 0 4px; line-height: 15px; }
 .hex { font: 600 15px var(--mono); color: var(--muted); }
 .hex b { color: var(--text); }
@@ -588,7 +613,7 @@ body.bare main { max-width: 620px; padding-top: 12vh; }
 }
 .now { background: var(--accent-soft); border-radius: 20px; padding: 22px; align-self: start; }
 .now .w { font-size: 14px; color: var(--muted); }
-.now h2 { font: 700 19px/1.3 var(--display); margin: 4px 0 14px; }
+.now h2 { font: 700 19px/1.3 var(--display); margin: 4px 0 14px; hyphens: manual; }
 .now .dots { display: flex; gap: 6px; margin: 0 0 18px; flex-wrap: wrap; }
 .now .dots i { width: 22px; height: 8px; border-radius: 4px; background: var(--panel); }
 .now .dots i.ok { background: var(--ok); }
@@ -597,8 +622,10 @@ body.bare main { max-width: 620px; padding-top: 12vh; }
 .now .sum { font-size: 14px; color: var(--muted); margin-top: 14px; }
 .now .tlink { display: block; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line2); font-size: 14px; color: var(--text); }
 .now .tlink b { color: var(--accent); }
-.route .wk { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; gap: 4px 18px; align-items: center; padding: 16px 4px; border-bottom: 2px solid var(--line); text-decoration: none; color: inherit; }
-.route .wk:hover .t { color: var(--accent); }
+.route .wk { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; gap: 4px 18px; align-items: center; padding: 16px 12px; margin: 0 -12px; border-bottom: 2px solid var(--line); text-decoration: none; color: inherit; transition: background-color .18s; }
+.route .wk:hover { background: var(--panel2); }
+.route .wk:hover .t, .route .wk:hover .n { color: var(--accent); }
+.route .n, .route .t { transition: color .18s; }
 .route .n { font: 700 30px var(--display); color: var(--faint); }
 .route .wk.has .n { color: var(--accent); }
 .route .t { font-weight: 800; font-size: 17px; }
@@ -623,6 +650,13 @@ body.bare main { max-width: 620px; padding-top: 12vh; }
   :root[data-design="ide"] .step[data-t="text"] .stepnav { position: sticky; bottom: 26px; z-index: 3; background: var(--bg); margin: 20px -16px 0; padding: 10px 16px; max-width: none; }
   :root[data-design="ide"] .step[data-t="text"] .stepnav button { flex: 1; } :root[data-design="ide"] .step[data-t="text"] .stepnav button.nx { flex: 2; }
 }
+/* планшет и телефон: «что дальше» с кнопкой — сразу под заголовком, ключ — после пояснения (иначе кнопка «Продолжить» уезжает на полтора экрана вниз) */
+@media (max-width: 860px) {
+  .kh > div:first-child { display: contents; }
+  .kh h1 { order: 0; } .kh .now { order: 1; margin: 4px 0 22px; } .kh > div > p, .kh .dump, .kh .hex { order: 2; }
+  .kh { row-gap: 0 !important; }
+}
+@media (min-width: 481px) and (max-width: 860px) { .kh .dump { margin-inline: auto; } .kh .hex { text-align: center; } }
 @media (max-width: 860px) { .kh { grid-template-columns: minmax(0, 1fr); padding: 22px 18px; border-radius: 22px; gap: 20px; } :root[data-design="key"] .step { padding: 18px 16px 0; border-radius: 18px; } :root[data-design="key"] .step > .actions { margin: 16px -16px 0; padding: 12px 16px; } }
 @media (max-width: 480px) { .dump { grid-template-columns: auto repeat(8, minmax(0, 1fr)) auto; gap: 4px; width: 100%; } .bit { width: auto; height: 34px; font-size: 13px; border-radius: 7px; } .dump .off { padding-right: 2px; font-size: 12px; } .dump .hx { padding-left: 4px; font-size: 12px; min-width: 0; } .route .wk { grid-template-columns: 40px minmax(0, 1fr) auto; gap: 2px 12px; } .route .n { font-size: 22px; } .route .ls { display: none; } :root[data-design="key"] .actions button.primary { flex: 1 0 auto; max-width: 100%; } }
 
@@ -755,14 +789,19 @@ kbd { font: 12px var(--mono); border: 1px solid var(--line); border-bottom-width
   .md-h::before { display: none; }
 }
 
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+/* появление главных блоков при отрисовке экрана */
+.kh, .ws-grid > *, .hero, .gcards > *, .tiles > * { animation: rise .4s var(--ease) both; }
+.ws-grid > :nth-child(2) { animation-delay: .08s; }
+.tiles > :nth-child(2), .gcards > :nth-child(2) { animation-delay: .05s; } .tiles > :nth-child(3), .gcards > :nth-child(3) { animation-delay: .1s; } .tiles > :nth-child(n+4), .gcards > :nth-child(n+4) { animation-delay: .15s; }
+
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
 </style>
 </head>
 <body>
 <header class="top">
   <button class="menu-btn" id="navBtn" aria-label="Содержание курса">☰</button>
   <button id="expBtn" aria-label="Скрыть или показать проводник (Ctrl+B)" title="Проводник (Ctrl+B)">▤</button>
-  <div class="brand" id="brand"><span class="logo">М</span><span>МОБАК</span><small>Математические основы и базовые алгоритмы криптографии</small></div>
+  <div class="brand" id="brand" role="link" tabindex="0" aria-label="Главная курса"><span>МОБАК</span><small>Математические основы и базовые алгоритмы криптографии</small></div>
   <div class="grow"></div>
   <div class="score" id="score"></div>
   <button id="toolsBtn" title="Песочница Python и разборы по шагам">Инструменты</button>
@@ -1794,7 +1833,9 @@ async function lesson(l, want) {
 }
 function showStep(n, quiet) {
   const m = $('#main'); if (!CUR) return;
-  n = Math.max(1, Math.min(n, CUR.steps.length)); STEP = n;
+  n = Math.max(1, Math.min(n, CUR.steps.length));
+  m.dataset.dir = STEP && n < STEP ? 'back' : 'fwd';   // направление анимации смены шага («Ключ»)
+  STEP = n;
   markSeen(CUR.steps[n - 1]);
   m.querySelectorAll('section.step').forEach(sec => sec.classList.toggle('cur', +sec.dataset.n === n));
   m.querySelectorAll('.stepbar a').forEach(a => a.classList.toggle('cur', +a.dataset.n === n));
@@ -2163,16 +2204,17 @@ const reloadPanel = async sub => { TD = null; await teacher(sub); };
 // вклад каждой категории в рейтинг из 100: вес × доля баллов категории, набранных в срок (как rating() в weekly_report.py).
 // U — модуль вуза: только его недели, веса делятся на сумму весов частей, которые в нём есть.
 // rej — работы, по которым студент «не допущен» устной проверкой: их баллы не засчитываются
+// ⭐ (s.star — расширение): в максимум не входят, баллы добавляются сверху; доля категории не больше 100 %
 function ratingParts(bestByStep, rej, U) {
   const got = {}, max = {};
   Object.values(STEPMETA).forEach(s => {
     if (!s.cost || (U && (s.lesson.mod.n < U.from || s.lesson.mod.n > U.to))) return;
-    const c = category(s.lesson.title); max[c] = (max[c] || 0) + s.cost;
+    const c = category(s.lesson.title); if (!s.star) max[c] = (max[c] || 0) + s.cost;
     const b = bestByStep[s.id]; if (b && !(rej && rej.has(itemOf(s.lesson.title)))) got[c] = (got[c] || 0) + s.cost * (b.best_on_time || 0);
   });
   const W = Object.keys(WEIGHTS).reduce((a, c) => a + (max[c] ? WEIGHTS[c] : 0), 0) || 100;
   return Object.keys(WEIGHTS).filter(c => max[c] || !U).map(c => ({ c, w: max[c] ? 100 * WEIGHTS[c] / W : 0, got: got[c] || 0, max: max[c] || 0,
-    part: max[c] ? 100 * WEIGHTS[c] / W * (got[c] || 0) / max[c] : 0 }));
+    part: max[c] ? 100 * WEIGHTS[c] / W * Math.min(1, (got[c] || 0) / max[c]) : 0 }));
 }
 const rating = (bestByStep, rej) => ratingParts(bestByStep, rej).reduce((a, x) => a + x.part, 0);
 // баллы для ведомости вуза: модули (рейтинг × max / 100), допбаллы, итого без экзамена
@@ -2493,8 +2535,11 @@ function sheetPage(m, td) {
   m.appendChild(el('details', { class: 'small how' }, '<summary>Как считаются баллы</summary>' + 'Баллы — проверенные сервером и сданные в срок группы (с учётом продлений); работы с «не допущен» по устной проверке не засчитываются. ' +
     UNI.map(U => U.short + ' — ' + U.name.toLowerCase() + ' вуза (' + uniWeeks(U) + '), до ' + U.max).join('; ') + ': рейтинг модуля из 100 по весам ' +
     Object.entries(WEIGHTS).map(([c, w]) => CAT_NAMES[c] + ' ' + w).join(', ') + ' (части, которых в модуле нет, не считаются) × ' + fmt(UNI[0].max / 100) + '. ' +
+    'Задачи ⭐ в максимум не входят: их баллы добавляются сверху, но каждая часть — не больше своего веса. ' +
     'Доп. — до ' + BONUS_MAX + ', ставится вручную в карточке студента. Итого — без экзамена (экзамен до 40 ставит лектор). ' +
-    'Максимум по неделям: ' + CAT.modules.map(M => (M.n === 15 ? 'И' : M.n) + ' — ' + modStat(M).m).join(', ') + '.'));
+    'Максимум по неделям (⭐ — сверху): ' + CAT.modules.map(M => { const ss = M.lessons.flatMap(l => l.steps.filter(s => s.cost)),
+      st = ss.filter(s => s.star).reduce((a, s) => a + s.cost, 0), mx = ss.reduce((a, s) => a + s.cost, 0) - st;
+      return (M.n === 15 ? 'И' : M.n) + ' — ' + mx + (st ? ' + ' + st + ' ⭐' : ''); }).join(', ') + '.'));
   const key = { name: x => x.r.full_name, group: x => x.r.group_name || '', total: x => x.total, uni: x => x.uni.total, pend: x => x.pend, last: x => x.last || '' };
   UNI.forEach((U, i) => { key['u' + i] = x => x.uni.mods[i].points; });
   key.bonus = x => x.uni.bonus;
@@ -4318,9 +4363,15 @@ function menu() {
 }
 
 try { const th = localStorage.getItem(KEY + '-theme'); if (th) document.documentElement.dataset.theme = th; } catch (e) {}
+// выдвижное меню курса: aria-expanded у кнопки следует за классом nav-open (его снимают и другие места — смотрим за классом), Esc закрывает
+new MutationObserver(() => $('#navBtn').setAttribute('aria-expanded', document.body.classList.contains('nav-open') ? 'true' : 'false')).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+$('#navBtn').setAttribute('aria-expanded', 'false'); $('#navBtn').setAttribute('aria-controls', 'side');
 $('#navBtn').onclick = () => document.body.classList.toggle('nav-open');
 $('#expBtn').onclick = () => document.body.classList.toggle('noexp');
 $('#scrim').onclick = () => document.body.classList.remove('nav-open');
+addEventListener('keydown', e => { if (e.key === 'Escape' && document.body.classList.contains('nav-open')) { document.body.classList.remove('nav-open'); $('#navBtn').focus(); } });
+// шапка «Ключа» отделяется тенью, когда страница прокручена
+{ let sc = null; const upd = () => { const v = scrollY > 4; if (v !== sc) { sc = v; document.body.classList.toggle('scrolled', v); } }; addEventListener('scroll', upd, { passive: true }); upd(); }
 // схема из урока — на весь экран по клику
 $('#main').addEventListener('click', e => {
   const im = e.target.closest('.step .body img');
@@ -4328,8 +4379,11 @@ $('#main').addEventListener('click', e => {
   const md = el('div', { class: 'modal zoom' }); md.appendChild(el('img', { src: im.src, alt: im.alt }));
   md.onclick = () => md.remove(); document.body.appendChild(md);
 });
-$('#brand').innerHTML = '<span class="logo">' + esc(COURSE_NAME.charAt(0)) + '</span><span>' + esc(COURSE_NAME) + '</span><small>' + esc(COURSE_INFO.title) + '</small>';
+// знак — тот же, что у платформы и значка вкладки (цвета — из оформления: .logo .lb/.on/.off)
+$('#brand').innerHTML = '<svg class="logo" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><rect class="lb" width="32" height="32" rx="9"/><rect class="on" x="7" y="7" width="8" height="8" rx="2"/><rect class="on" x="17" y="17" width="8" height="8" rx="2"/><rect class="off" x="17" y="7" width="8" height="8" rx="2"/><rect class="off" x="7" y="17" width="8" height="8" rx="2"/></svg>' +
+  '<span>' + esc(COURSE_NAME) + '</span><small>' + esc(COURSE_INFO.title) + '</small>';
 $('#brand').onclick = () => location.hash = '';
+$('#brand').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); location.hash = ''; } };
 $('#reportBtn').onclick = report;
 $('#toolsBtn').onclick = () => { location.hash = 'tools'; };
 $('#moreBtn').onclick = menu;

@@ -130,12 +130,16 @@
     try { localStorage.setItem('kp-theme', root.dataset.theme); } catch (e) {}
   }
 
+  // знак платформы: четыре бита, два горят — как значок вкладки и знак курса (цвета — из темы, platform.css .logo)
+  const LOGO = '<svg class="logo" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><rect class="lb" width="32" height="32" rx="9"/>' +
+    '<rect class="on" x="7" y="7" width="8" height="8" rx="2"/><rect class="on" x="17" y="17" width="8" height="8" rx="2"/>' +
+    '<rect class="off" x="17" y="7" width="8" height="8" rx="2"/><rect class="off" x="7" y="17" width="8" height="8" rx="2"/></svg>';
   // шапка: каталог, мои курсы, вход/регистрация или меню пользователя
   async function header(active) {
     const h = $('#top');
     if (!h) return;
     h.className = 'top';
-    h.innerHTML = '<a class="brand" href="' + BASE + '"><span class="logo" aria-hidden="true">' + esc(NAME.charAt(0)) + '</span><span>' + esc(NAME) + '</span></a>' +
+    h.innerHTML = '<a class="brand" href="' + BASE + '">' + LOGO + '<span>' + esc(NAME) + '</span></a>' +
       '<nav aria-label="Разделы"><a href="' + BASE + '#catalog"' + (active === 'catalog' ? ' aria-current="page"' : '') + '>Курсы</a></nav><div class="grow"></div>' +
       '<button class="icon" id="themeBtn" aria-label="Светлая или тёмная тема" title="Светлая или тёмная тема">◐</button><span id="authArea" class="row"></span>';
     $('#themeBtn', h).onclick = setTheme;
@@ -298,7 +302,7 @@
   const COVERS = { violet: ['#5b3df5', '#2d1c8f'], teal: ['#0f8b8d', '#0b4f5c'], amber: ['#d97706', '#7c2d12'], rose: ['#db2777', '#701a4a'], slate: ['#475569', '#1e293b'], green: ['#15803d', '#14532d'] };
   function coverHtml(c) {
     let h = 2166136261; for (const ch of c.slug || 'x') { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); }
-    const bits = Array.from({ length: 32 }, (_, i) => '<i' + (((h >>> (i % 32)) ^ (i * 7)) & 3 ? '' : ' class="on"') + '></i>').join('');
+    const bits = Array.from({ length: 32 }, (_, i) => '<i style="--i:' + i + '"' + (((h >>> (i % 32)) ^ (i * 7)) & 3 ? '' : ' class="on"') + '></i>').join('');
     const [a, b] = COVERS[c.cover] || COVERS.violet;
     return '<div class="cover" aria-hidden="true" style="background:linear-gradient(135deg,' + a + ' 0%,' + b + ' 100%)"><div class="bits">' + bits + '</div><span class="short">' + esc(c.short || '') + '</span></div>';
   }

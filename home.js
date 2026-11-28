@@ -34,10 +34,16 @@ KP.ready(async () => {
       hero.appendChild(r);
     }
   }
-  m.appendChild(hero);
+  // справа от приветствия на широком экране — фирменный «ключ»: 64 бита, часть горит, несколько мерцают (рисунок, aria-hidden)
+  const wrap = el('div', { class: 'hero-wrap' });
+  const art = el('div', { class: 'keyart', 'aria-hidden': 'true' });
+  const LIT = [0, 3, 6, 9, 10, 13, 17, 20, 22, 27, 28, 31, 34, 37, 41, 44, 45, 50, 52, 55, 58, 61, 63], TW = [5, 18, 26, 39, 47, 56];
+  art.innerHTML = '<div class="g">' + Array.from({ length: 64 }, (_, i) => '<i style="--i:' + i + '"' + (LIT.includes(i) ? ' class="on"' : TW.includes(i) ? ' class="tw"' : '') + '></i>').join('') + '</div>';
+  wrap.append(hero, art);
+  m.appendChild(wrap);
   if (sb && !s.user) {
     const st = el('div', { class: 'facts stats', 'aria-label': 'Платформа в цифрах' });
-    m.appendChild(st);
+    hero.appendChild(st);
     sb.rpc('platform_stats').then(({ data }) => {
       if (!data) return st.remove();
       st.innerHTML = [[data.courses, KP.plural(data.courses, 'курс идёт', 'курса идут', 'курсов идут')], [data.students, KP.plural(data.students, 'студент', 'студента', 'студентов')],

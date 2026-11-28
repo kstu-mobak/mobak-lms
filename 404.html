@@ -7,20 +7,35 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'">
 <title>Страница не найдена</title>
 <style>
-  :root { color-scheme: light dark; --bg: #f6f5fb; --text: #19162e; --muted: #5e5a78; --accent: #5b3df5; }
-  @media (prefers-color-scheme: dark) { :root { --bg: #110f1e; --text: #eceaf6; --muted: #a29fba; --accent: #9d8cff; } }
-  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--bg); color: var(--text); font: 500 17px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; padding: 16px; }
-  main { max-width: 520px; }
-  h1 { font-size: 30px; margin: 0 0 8px; }
-  p { color: var(--muted); }
-  a { color: var(--accent); font-weight: 700; margin-right: 18px; }
+  :root { color-scheme: light dark; --bg: #f6f5fb; --panel: #fff; --text: #19162e; --muted: #5e5a78; --line: #d3cfe4; --accent: #5b3df5; --on: #fff; --bit: #ffc93c; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #110f1e; --panel: #1a1730; --text: #eceaf6; --muted: #a29fba; --line: #3b3659; --accent: #9d8cff; --on: #110f1e; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--bg); color: var(--text); font: 500 17px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; padding: 24px 16px; }
+  main { max-width: 540px; animation: rise .5s cubic-bezier(.2,.7,.2,1) both; }
+  .bits { display: grid; grid-template-columns: repeat(8, 22px); gap: 6px; margin: 0 0 28px; }
+  .bits i { aspect-ratio: 1; border-radius: 6px; background: var(--line); opacity: .6; }
+  .bits i.on { background: var(--bit); opacity: 1; animation: lit .45s cubic-bezier(.2,.7,.2,1) both; }
+  .code { font-weight: 800; letter-spacing: .08em; color: var(--accent); font-size: 14px; text-transform: uppercase; margin: 0 0 6px; }
+  h1 { font-size: clamp(26px, 6vw, 34px); line-height: 1.15; margin: 0 0 10px; letter-spacing: -.01em; }
+  p { color: var(--muted); margin: 0 0 22px; }
+  nav { display: flex; flex-wrap: wrap; gap: 10px; }
+  a { display: inline-flex; align-items: center; min-height: 44px; padding: 9px 18px; border-radius: 12px; border: 2px solid var(--line); color: var(--text); background: var(--panel); text-decoration: none; font-weight: 700; transition: border-color .18s; }
+  a:hover { border-color: var(--accent); }
+  a.primary { background: var(--accent); border-color: var(--accent); color: var(--on); }
+  a:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  @keyframes rise { from { opacity: 0; transform: translateY(10px); } }
+  @keyframes lit { from { transform: scale(.6); opacity: .3; } }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 </style>
 </head>
 <body>
 <main>
+  <!-- 0x04 = 0000 0100: горит один бит -->
+  <div class="bits" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i class="on"></i><i></i><i></i></div>
+  <p class="code">Ошибка 404</p>
   <h1>Страница не найдена</h1>
   <p>Такого адреса на сайте нет. Возможно, ссылка устарела: курсы теперь открываются из каталога платформы.</p>
-  <p><a href="/mobak-lms/">Все курсы</a><a href="/mobak-lms/login.html">Войти</a><a href="/mobak-lms/courses/mobak/">Курс МОБАК</a></p>
+  <nav><a class="primary" href="/mobak-lms/">Все курсы</a><a href="/mobak-lms/courses/mobak/">Курс МОБАК</a><a href="/mobak-lms/login.html">Войти</a></nav>
 </main>
 </body>
 </html>
