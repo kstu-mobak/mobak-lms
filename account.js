@@ -245,9 +245,16 @@ KP.ready(async () => {
     dl.onclick = async () => {
       dl.disabled = true;
       const out = { exported_at: new Date().toISOString(), account: { id: user.id, email: user.email, created_at: user.created_at, last_sign_in_at: user.last_sign_in_at, user_metadata: user.user_metadata, identities: (user.identities || []).map(i => i.provider) }, courses: mine };
-      const mineQ = t => sb.from(t).select('*').eq('user_id', user.id).limit(20000);
+      // Supabase отдаёт не больше 1000 строк за запрос — большие таблицы читаем страницами (по ключу порядка)
+      const KEY = { submissions: 'id', scores: 'submission_id', datasets_issued: 'id' };
+      const all = async make => { let out = []; for (let from = 0; ; from += 1000) {
+        const r = await make().range(from, from + 999); if (r.error) return r; out = out.concat(r.data || []);
+        if (!r.data || r.data.length < 1000) return { data: out, error: null }; } };
+      // у exam_attempts столбец seb_hash закрыт (v12) — перечисляем столбцы явно
+      const COLS = { exam_attempts: 'exam_id, user_id, device, started_at, ip, user_agent, seb, status' };
+      const mineQ = t => KEY[t] ? all(() => sb.from(t).select('*').eq('user_id', user.id).order(KEY[t])) : sb.from(t).select(COLS[t] || '*').eq('user_id', user.id);
       for (const t of ['submissions', 'scores', 'datasets_issued', 'student_prefs', 'oral_checks', 'bonus_points', 'extensions', 'enrollment_requests', 'exam_attempts']) {
-        const r = t === 'scores' ? await sb.from('scores').select('*').limit(20000) : await mineQ(t);
+        const r = t === 'scores' ? await all(() => sb.from('scores').select('*').order('submission_id')) : await mineQ(t);
         out[t] = r.error ? { error: KP.errText(r.error) } : r.data;
       }
       const a = el('a', { href: URL.createObjectURL(new Blob([JSON.stringify(out, null, 2)], { type: 'application/json' })), download: 'мои_данные_' + new Date().toISOString().slice(0, 10) + '.json' });

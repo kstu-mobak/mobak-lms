@@ -914,12 +914,25 @@ const API = {
   },
 };
 
+// Все строки запроса. Supabase (PostgREST) отдаёт не больше 1000 строк за раз, и .limit() больше этого не помогает —
+// поэтому страницами через .range(). make() строит запрос заново для каждой страницы и задаёт порядок (иначе страницы
+// могут пересекаться). Ответ — как у обычного запроса: { data, error }.
+async function allRows(make, page = 1000) {
+  let out = [];
+  for (let from = 0; ; from += page) {
+    const { data, error } = await make().range(from, from + page - 1);
+    if (error) return { data: null, error };
+    out = out.concat(data || []);
+    if (!data || data.length < page) return { data: out, error: null };
+  }
+}
+
 // Прогресс с сервера: сдачи, проверенные баллы, выданные наборы данных. Сервер — главный источник.
 async function pullProgress() {
   const [subs, scs, iss] = await Promise.all([
-    sb.from('submissions').select('id, step_id, kind, payload, prelim_score, created_at').order('created_at').limit(10000),
-    sb.from('scores').select('submission_id, score').limit(10000),
-    sb.from('datasets_issued').select('step_id, set_no, issued_at').limit(10000)]);
+    allRows(() => sb.from('submissions').select('id, step_id, kind, payload, prelim_score, created_at').order('created_at').order('id')),
+    allRows(() => sb.from('scores').select('submission_id, score').order('submission_id')),
+    allRows(() => sb.from('datasets_issued').select('step_id, set_no, issued_at').order('id'))]);
   for (const x of [subs, scs, iss]) if (x.error) throw x.error;
   const ver = Object.fromEntries(scs.data.map(x => [x.submission_id, x.score]));
   const att = {};
@@ -2190,7 +2203,7 @@ let TD = null;   // данные панели: roster, profiles, best (v_best), 
 async function teacherData(force) {
   if (TD && !force && Date.now() - TD.at < 60000) return TD;
   const names = ['roster', 'profiles', 'v_best', 'deadlines', 'extensions', 'groups', 'teacher_groups', 'group_deadlines', 'group_invites', 'oral_checks', 'bonus_points'];
-  const res = await Promise.all(names.map(t => sb.from(t).select('*').limit(100000)).concat(
+  const res = await Promise.all(names.map(t => t === 'v_best' ? allRows(() => sb.from(t).select('*').order('user_id').order('step_id')) : sb.from(t).select('*').limit(100000)).concat(
     [sb.from('enrollment_requests').select('*').eq('status', 'pending').order('created_at').limit(1000)]));
   for (const x of res.slice(0, -1)) if (x.error) throw x.error;
   const all = res.map(x => x.data);
@@ -2893,7 +2906,7 @@ async function oralPage(m, td) {
   const tpl = {}; md.lessons.forEach(l => l.steps.forEach(s => { if (s.t === 'code') tpl[s.id] = s.tpl || ''; }));
   let subs = [];
   if (codeSteps.length) {
-    const r = await sb.from('submissions').select('user_id, step_id, payload, prelim_score, created_at').in('step_id', codeSteps.map(([, s]) => s.id)).order('created_at').limit(50000);
+    const r = await allRows(() => sb.from('submissions').select('user_id, step_id, payload, prelim_score, created_at').in('step_id', codeSteps.map(([, s]) => s.id)).order('created_at').order('id'));
     if (r.error) { out.innerHTML = '<div class="result bad">' + esc(errText(r.error)) + '</div>'; return; }
     const uids = new Set(st.map(x => x.p.user_id));
     subs = r.data.filter(s => uids.has(s.user_id) && s.payload && s.payload.code);
@@ -3024,8 +3037,11 @@ function readyBlock(m, td, g) {
   const body = el('div');
   d.appendChild(body); m.appendChild(d);
   const draw = async () => {
-    const [rd, tr] = await Promise.all([sb.from('exam_ready').select('*').limit(10000), sb.from('seb_trusted').select('hash')].map(q => q.then(r => r, e => ({ error: e }))));
+    // хеш SEB через API не читается (v12): совпадение с эталоном считает сервер — exam_ready_seb()
+    const [rd, tr, rs] = await Promise.all([allRows(() => sb.from('exam_ready').select('user_id, password_at, seb_at, seb_ua, practice, updated_at').order('user_id')),
+      sb.from('seb_trusted').select('hash'), sb.rpc('exam_ready_seb')].map(q => q.then(r => r, e => ({ error: e }))));
     if (rd.error) { body.innerHTML = '<div class="result bad">' + esc(errText(rd.error)) + '</div>'; return; }
+    const ok = Object.fromEntries(((rs && rs.data) || []).map(x => [x.user_id, x.seb_trusted]));
     const by = Object.fromEntries((rd.data || []).map(x => [x.user_id, x])), trusted = new Set(((tr && tr.data) || []).map(x => x.hash));
     const kt = KT_LESSONS().map(l => l.mod.sectionId), students = inGroup(studentRows(td), td, g);
     let nIn = 0, nPw = 0, nSeb = 0, nKt = 0;
@@ -3033,7 +3049,7 @@ function readyBlock(m, td, g) {
       const uid = x.p && x.p.user_id, r = (uid && by[uid]) || {}, pr = r.practice || {};
       const best = kt.map(sec => pr[sec]).filter(Boolean).sort((a, b) => b.at < a.at ? -1 : 1)[0];
       if (uid) nIn++; if (r.password_at) nPw++; if (r.seb_at) nSeb++; if (best) nKt++;
-      const seb = !r.seb_at ? '—' : (!trusted.size ? 'да' : trusted.has(r.seb_hash) ? 'да, наш файл' : '<span class="badge bad">другие настройки</span>') + ' <span class="small">' + fmtDate(r.seb_at) + '</span>';
+      const seb = !r.seb_at ? '—' : (!trusted.size ? 'да' : ok[uid] ? 'да, наш файл' : '<span class="badge bad">другие настройки</span>') + ' <span class="small">' + fmtDate(r.seb_at) + '</span>';
       return '<tr><td>' + esc(x.r.full_name) + '</td><td>' + (uid ? 'да' : '<span class="badge bad">не входил</span>') + '</td><td>' + (r.password_at ? 'да' : '—') + '</td><td>' + seb + '</td><td>' +
         (best ? fmt(best.best) + ' из ' + fmt(best.max) + ' <span class="small">(' + best.runs + ' ' + plural(best.runs, 'раз', 'раза', 'раз') + ')</span>' : '—') + '</td></tr>';
     });
@@ -3102,9 +3118,9 @@ function examLive(box, td, g, ex) {
   const students = inGroup(studentRows(td), td, g);
   const draw = async () => {
     if (!document.body.contains(wrap)) { clearInterval(EXAM_POLL); EXAM_POLL = null; return; }
-    const [at, ev, su] = await Promise.all([sb.from('exam_attempts').select('*').eq('exam_id', ex.id),
-      sb.from('exam_events').select('*').eq('exam_id', ex.id).limit(20000),
-      ids.length ? sb.from('submissions').select('id, user_id, step_id, prelim_score, created_at').in('step_id', ids).limit(20000) : { data: [] }]);
+    const [at, ev, su] = await Promise.all([sb.from('exam_attempts').select('exam_id, user_id, device, started_at, ip, user_agent, seb, status').eq('exam_id', ex.id),
+      allRows(() => sb.from('exam_events').select('*').eq('exam_id', ex.id).order('id')),
+      ids.length ? allRows(() => sb.from('submissions').select('id, user_id, step_id, prelim_score, created_at').in('step_id', ids).order('id')) : { data: [] }]);
     const bad = [at, ev, su].find(x => x.error);
     if (bad) { info.textContent = 'Не удалось обновить: ' + errText(bad.error); return; }
     const t0 = ex.starts_at, subs = su.data.filter(s => s.created_at >= t0);
@@ -3368,13 +3384,13 @@ async function cabinet() {
   const m = $('#main'); m.className = ''; m.innerHTML = '<div class="loading">Загрузка кабинета…</div>';
   const mine = q => q.eq('user_id', ME.user_id);
   const [vb, vd, sub, ro, oc, nt, dts, pf, bd, bn] = await Promise.all([
-    mine(sb.from('v_best').select('*')).limit(10000),
+    allRows(() => mine(sb.from('v_best').select('*')).order('step_id')),
     mine(sb.from('v_deadlines').select('*')).limit(1000),
     mine(sb.from('submissions').select('id, step_id, prelim_score, created_at')).order('created_at', { ascending: false }).limit(100),
     sb.from('roster').select('group_name').eq('email', ME.email).eq('course', COURSE).maybeSingle(),
     mine(sb.from('oral_checks').select('*')),
     sb.from('submission_notes').select('*').order('created_at', { ascending: false }).limit(200),
-    mine(sb.from('submissions').select('created_at')).limit(20000),
+    allRows(() => mine(sb.from('submissions').select('created_at')).order('created_at').order('id')),
     mine(sb.from('student_prefs').select('*')).maybeSingle(),
     sb.rpc('group_board', { p_course: COURSE }),
     mine(sb.from('bonus_points').select('*')).maybeSingle()]);
