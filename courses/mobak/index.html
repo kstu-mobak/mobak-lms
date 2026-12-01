@@ -2,6 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-aGl6KB/nGKOClQLS1kqQDkE2GflrmyQbU4O+SPhLvJg=' 'sha256-oY6NCMXNaYWCBWF/gjh6tRHtMytmDXQX3JW+OU9gRmU=' https://cdnjs.cloudflare.com 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://tdyxkkylfhqpvdlbpwzs.supabase.co wss://tdyxkkylfhqpvdlbpwzs.supabase.co https://cdn.jsdelivr.net/pyodide/v0.26.4/full/; worker-src blob:; base-uri 'self'; form-action 'self'; object-src 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%228%22 fill=%22%235b3df5%22/%3E%3Crect x=%227%22 y=%227%22 width=%228%22 height=%228%22 rx=%222%22 fill=%22%23ffc93c%22/%3E%3Crect x=%2217%22 y=%2217%22 width=%228%22 height=%228%22 rx=%222%22 fill=%22%23ffc93c%22/%3E%3Crect x=%2217%22 y=%227%22 width=%228%22 height=%228%22 rx=%222%22 fill=%22%23fff%22 opacity=%22.3%22/%3E%3Crect x=%227%22 y=%2217%22 width=%228%22 height=%228%22 rx=%222%22 fill=%22%23fff%22 opacity=%22.3%22/%3E%3C/svg%3E">
 <title>МОБАК — курс</title>
@@ -817,9 +818,11 @@ kbd { font: 12px var(--mono); border: 1px solid var(--line); border-bottom-width
 <div class="scrim" id="scrim"></div>
 <footer class="status" id="status" aria-label="Строка состояния"></footer>
 <script>
-const PYODIDE = 'https://cdn.jsdelivr.net/pyodide/v0.26.4/full/';
 // курс лежит в courses/mobak/ сайта платформы: вход, аккаунт и каталог — в корне (lms/platform/)
 const PLATFORM = '../../';
+// Pyodide со своего сайта (Б-10): файлы сверены с lms/vendor/pyodide.json при сборке, редкие пакеты — с CDN по sha256 из
+// нашего lock-файла. Адрес полный: Worker создаётся из blob:, и относительный адрес в нём не разрешится
+const PYODIDE = new URL(PLATFORM + 'vendor/pyodide-0.26.4/', location.href).href;
 const toLogin = extra => location.replace(PLATFORM + 'login.html?' + new URLSearchParams(Object.assign({ next: location.pathname + location.search + location.hash }, extra || {})));
 const KEY = 'mobak-lms-v1';
 
@@ -898,7 +901,7 @@ const API = {
     const ins = await sb.from('datasets_issued').insert({ step_id: step.id, set_no: setNo }).select('issued_at').single();
     if (!ins.error) { const at = Date.parse(ins.data.issued_at); return { issued_at: at, skew: at - Math.round((t0 + Date.now()) / 2) }; }
     if (ins.error.code === '23505') {   // этот набор уже выдан (например, на другом устройстве)
-      const old = await sb.from('datasets_issued').select('issued_at').eq('step_id', step.id).eq('set_no', setNo).single();
+      const old = await sb.from('datasets_issued').select('issued_at').eq('user_id', ME.user_id).eq('step_id', step.id).eq('set_no', setNo).single();
       if (!old.error) return { issued_at: Date.parse(old.data.issued_at), skew: null };
     }
     throw new Error(errText(ins.error));
@@ -928,13 +931,21 @@ async function allRows(make, page = 1000) {
 }
 
 // Прогресс с сервера: сдачи, проверенные баллы, выданные наборы данных. Сервер — главный источник.
+// Только свои строки (Б-14): RLS преподавателю отдаёт и сдачи его студентов — без фильтра они грузились бы при каждом
+// входе вместе с кодом и засчитывались бы ему как собственный прогресс. Баллы — по id своих сдач, частями (адрес не резиновый)
 async function pullProgress() {
-  const [subs, scs, iss] = await Promise.all([
-    allRows(() => sb.from('submissions').select('id, step_id, kind, payload, prelim_score, created_at').order('created_at').order('id')),
-    allRows(() => sb.from('scores').select('submission_id, score').order('submission_id')),
-    allRows(() => sb.from('datasets_issued').select('step_id, set_no, issued_at').order('id'))]);
-  for (const x of [subs, scs, iss]) if (x.error) throw x.error;
-  const ver = Object.fromEntries(scs.data.map(x => [x.submission_id, x.score]));
+  const me = q => q.eq('user_id', ME.user_id);
+  const [subs, iss] = await Promise.all([
+    allRows(() => me(sb.from('submissions').select('id, step_id, kind, payload, prelim_score, created_at')).order('created_at').order('id')),
+    allRows(() => me(sb.from('datasets_issued').select('step_id, set_no, issued_at')).order('id'))]);
+  for (const x of [subs, iss]) if (x.error) throw x.error;
+  const ver = {};
+  for (let i = 0; i < subs.data.length; i += 150) {
+    const part = subs.data.slice(i, i + 150).map(x => x.id);
+    const r = await sb.from('scores').select('submission_id, score').in('submission_id', part);
+    if (r.error) throw r.error;
+    (r.data || []).forEach(x => { ver[x.submission_id] = x.score; });
+  }
   const att = {};
   for (const x of subs.data) {
     const r = rec(x.step_id);
