@@ -250,9 +250,9 @@ KP.ready(async () => {
       const all = async make => { let out = []; for (let from = 0; ; from += 1000) {
         const r = await make().range(from, from + 999); if (r.error) return r; out = out.concat(r.data || []);
         if (!r.data || r.data.length < 1000) return { data: out, error: null }; } };
-      // у exam_attempts столбец seb_hash закрыт (v12) — перечисляем столбцы явно
-      const COLS = { exam_attempts: 'exam_id, user_id, device, started_at, ip, user_agent, seb, status' };
-      const mineQ = t => KEY[t] ? all(() => sb.from(t).select('*').eq('user_id', user.id).order(KEY[t])) : sb.from(t).select(COLS[t] || '*').eq('user_id', user.id);
+      // входы в контрольные — функцией my_exam_attempts (v13): таблицу студент не читает, id устройства и номер варианта не отдаются
+      const mineQ = t => t === 'exam_attempts' ? sb.rpc('my_exam_attempts')
+        : KEY[t] ? all(() => sb.from(t).select('*').eq('user_id', user.id).order(KEY[t])) : sb.from(t).select('*').eq('user_id', user.id);
       for (const t of ['submissions', 'scores', 'datasets_issued', 'student_prefs', 'oral_checks', 'bonus_points', 'extensions', 'enrollment_requests', 'exam_attempts']) {
         const r = t === 'scores' ? await all(() => sb.from('scores').select('*').order('submission_id')) : await mineQ(t);
         out[t] = r.error ? { error: KP.errText(r.error) } : r.data;

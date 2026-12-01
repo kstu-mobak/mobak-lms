@@ -15,7 +15,9 @@
   <key>allowQuit</key>
   <true/>
   <key>hashedQuitPassword</key>
-  <string></string>
+  <string>420ee227086b8f0872789d2a9e28bc1defa3cf0ed04f3ea9178f954601418921</string>
+  <key>quitURL</key>
+  <string>https://kstu-mobak.github.io/mobak-lms/courses/mobak/exam/quit.html</string>
   <key>quitURLConfirm</key>
   <true/>
   <key>browserWindowAllowReload</key>

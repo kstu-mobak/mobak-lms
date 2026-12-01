@@ -2014,6 +2014,11 @@ function sebLinks() {
   return '<a href="' + esc(base.replace(/^https?:/, 'sebs:') + SEB_FILE) + '">открыть в Safe Exam Browser</a> · <a href="' + esc(SEB_FILE) + '" download>скачать файл контрольной</a> · ' +
     '<a href="https://safeexambrowser.org/download_en.html" target="_blank" rel="noopener">установить Safe Exam Browser</a> (Windows, macOS)';
 }
+// выход из SEB без пароля — переход на quitURL из mobak-exam.seb (SEB закрывается сам). Ссылку показываем, только когда
+// у группы нет контрольной или своя уже завершена: во время КТ выйти можно лишь с паролем преподавателя (hashedQuitPassword),
+// иначе студент вышел бы в обычный браузер, посчитал там ответы и вернулся
+const sebQuitUrl = () => location.href.split('#')[0].split('?')[0].replace(/[^/]*$/, '') + 'exam/quit.html';
+const sebQuitBtn = () => el('button', { class: 'sebquit', on: { click: () => { location.href = sebQuitUrl(); } } }, 'Выйти из Safe Exam Browser');
 // экран входа в контрольную вместо урока
 function examGate(m, l, ex, want) {
   m.className = ''; m.innerHTML = '';
@@ -2077,7 +2082,7 @@ function examBar() {
   if (b.dataset.st === st) return;
   b.dataset.st = st;
   const btns = $('.b', b); btns.innerHTML = '';
-  if (!live) return;
+  if (!live) { if (inSEB()) btns.appendChild(sebQuitBtn()); return; }
   if (document.fullscreenEnabled && !document.fullscreenElement) btns.appendChild(el('button', { on: { click: () => document.documentElement.requestFullscreen().catch(() => {}) } }, 'На весь экран'));
   btns.appendChild(el('button', { on: { click: async () => {
     if (!confirm('Завершить контрольную? После этого сдавать её задачи будет нельзя.')) return;
@@ -3027,6 +3032,7 @@ function sebBlock(m) {
       if (error) return toast(errText(error));
       toast('Эталон Safe Exam Browser сохранён'); draw();
     }, true));
+    if (inSEB()) body.appendChild(sebQuitBtn());
     else body.appendChild(el('p', { class: 'small' }, 'Чтобы задать эталон, на своём ноутбуке: ' + sebLinks() + '. Войдите в курс внутри SEB, откройте «Панель» → «Контрольная» и нажмите здесь «Запомнить».'));
   };
   d.addEventListener('toggle', () => { if (d.open && !body.childNodes.length) draw(); });
@@ -3474,6 +3480,10 @@ async function cabinet() {
   ready.appendChild(el('div', { style: 'overflow-x:auto' })).appendChild(rt);
   ready.appendChild(el('p', { class: 'small' }, 'Потренироваться: <a href="#tools/kt">пробная контрольная</a> — те же задачи с другими числами, с таймером, без баллов.'));
   if (inSEB()) sebInfo().then(info => sb.rpc('ready_seb', { p_seb: info })).then(() => {}, () => {});   // отметка для «Готовности группы»
+  if (inSEB()) {   // проверка дома: SEB с паролем выхода — закрыть его отсюда, пока контрольной нет
+    ready.open = true;
+    myExams().then(() => { if (!examNow()) ready.appendChild(el('div', { class: 'actions' })).appendChild(sebQuitBtn()); });
+  }
   ready.addEventListener('toggle', () => { if (ready.open) sb.rpc('my_ip').then(r => { $('.rIp', rt).textContent = (r && r.data) || 'не определён'; }, () => { $('.rIp', rt).textContent = 'не определён'; }); }, { once: true });
   m.appendChild(ready);
 
