@@ -1287,6 +1287,7 @@ function examTries(s) {
 // перед проверкой ответа: false — попытки на эту задачу кончились
 function examTryStart(s) {
   const t = examTries(s);
+  if (t && s.srv && t.n >= 1) { toast('На контрольной ответ на этот вопрос отправляется один раз — он уже отправлен'); return false; }
   if (t && t.n >= EXAM_TRIES) { toast('На контрольной — не больше ' + EXAM_TRIES + ' попыток на задачу'); return false; }
   return true;
 }
@@ -1295,9 +1296,30 @@ function examTryDone(s, box) {
   const t = examTries(s);
   if (!t) return;
   t.n++; save();
+  if (s.srv) return;
   const left = EXAM_TRIES - t.n;
   if (box.classList.contains('ok')) return;   // верно — дальше отвечать незачем
   box.appendChild(el('div', { class: 'small' }, left > 0 ? 'Осталось попыток: ' + left + ' из ' + EXAM_TRIES : 'Попытки на эту задачу закончились — в балл идёт лучший ответ.'));
+}
+// Б-8: вопрос контрольной без проверки на сайте (s.srv — выбор, сопоставление, число, порядок строк в КТ и итоговом
+// тесте). Ключа ответа в данных сайта нет: «верно/неверно» здесь не узнать и не подобрать. Балл ставит перепроверка на
+// сервере; на контрольной ответ отправляется один раз (сервер считает так же — submissions_guard, v14)
+const SRV_SENT = 'Ответ отправлен';
+function srvNote(s, box) {
+  if (!s.srv) return null;
+  const t = examTries(s);
+  if (t && t.n >= 1) { box.className = 'result'; box.innerHTML = '<div class="ttl">' + SRV_SENT + '</div><div>Изменить его на этой контрольной нельзя. Балл появится после проверки на сервере.</div>'; box.hidden = false; }
+  return el('p', { class: 'small srvnote' }, 'Ответ проверит сервер после контрольной. На контрольной его можно отправить один раз — проверьте перед отправкой.');
+}
+function srvSubmit(s, box, kind, payload, extra) {
+  const r = rec(s.id);
+  r.att = (r.att || 0) + 1; r.ts = Date.now(); Object.assign(r, extra); save();
+  API.submit(s, kind, payload, null, '');
+  box.className = 'result';
+  box.innerHTML = '<div class="ttl">' + SRV_SENT + '</div><div>Верен ли он — покажет проверка на сервере после контрольной.</div>';
+  box.hidden = false;
+  examTryDone(s, box);
+  refreshChrome(s);
 }
 const R = {};
 R.text = () => null;
@@ -1317,6 +1339,7 @@ R.choice = (s, root) => {
     const sel = [...wrap.querySelectorAll('input:checked')].map(i => +i.value).sort((a, b) => a - b);
     if (!sel.length) return toast('Выберите вариант');
     if (!examTryStart(s)) return;
+    if (s.srv) return srvSubmit(s, box, 'choice', { selected: sel.map(i => s.opts[i][0]) }, { sel });
     const ok = s.always || (await sha(s.id, ...sel)) === s.key;
     wrap.querySelectorAll('.opt').forEach(lab => {
       const i = +$('input', lab).value; $('.fb', lab).textContent = '';
@@ -1330,7 +1353,7 @@ R.choice = (s, root) => {
       !ok && s.multi ? 'Нужно отметить все верные варианты и только их.' : '');
     examTryDone(s, box);
   } } }, 'Отправить');
-  root.append(wrap, el('div', { class: 'actions' }), box); $('.actions', root).append(btn);
+  root.append(...[wrap, srvNote(s, box), el('div', { class: 'actions' }), box].filter(Boolean)); $('.actions', root).append(btn);
 };
 
 R.number = (s, root) => {
@@ -1341,6 +1364,7 @@ R.number = (s, root) => {
     const v = normNum(inp.value.replace(/\s/g, ''));
     if (v === null) return toast('Введите число');
     if (!examTryStart(s)) return;
+    if (s.srv) return srvSubmit(s, box, 'number', { value: inp.value }, { reply: inp.value });
     const ok = s.key ? (await sha(s.id, v)) === s.key : Math.abs(parseFloat(v) - parseFloat(String(s.answer).replace(',', '.'))) <= s.err + 1e-12;
     setScore(s, ok ? 1 : 0, { reply: inp.value });
     API.submit(s, 'number', { value: inp.value }, ok ? 1 : 0, '');
@@ -1348,7 +1372,7 @@ R.number = (s, root) => {
     examTryDone(s, box);
   };
   inp.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
-  root.append(inp, el('div', { class: 'actions' }), box); $('.actions', root).append(el('button', { class: 'primary', on: { click: go } }, 'Отправить'));
+  root.append(...[inp, srvNote(s, box), el('div', { class: 'actions' }), box].filter(Boolean)); $('.actions', root).append(el('button', { class: 'primary', on: { click: go } }, 'Отправить'));
 };
 
 R.matching = (s, root) => {
@@ -1365,6 +1389,7 @@ R.matching = (s, root) => {
     const vals = rows.map(rw => $('select', rw).value);
     if (vals.some(v => !v)) return toast('Заполните все строки');
     if (!examTryStart(s)) return;
+    if (s.srv) return srvSubmit(s, box, 'matching', { pairs: s.firsts.map((f, i) => [f, vals[i]]) }, { match: vals });
     const hs = await Promise.all(vals.map((v, i) => sha(s.id, s.firsts[i], v)));
     const good = hs.filter((h, i) => h === s.keys[i]).length, ok = good === s.firsts.length;
     setScore(s, ok ? 1 : 0, { match: vals });
@@ -1372,7 +1397,7 @@ R.matching = (s, root) => {
     resultBox(box, ok ? 1 : 0, ok ? 'Верно!' : 'Пока неверно', ok ? '' : 'Верных соответствий: ' + good + ' из ' + s.firsts.length + '.');
     examTryDone(s, box);
   } } }, 'Отправить');
-  root.append(...rows, el('div', { class: 'actions' }), box); $('.actions', root).append(btn);
+  root.append(...rows, ...[srvNote(s, box), el('div', { class: 'actions' }), box].filter(Boolean)); $('.actions', root).append(btn);
 };
 
 R.parsons = (s, root) => {
@@ -1402,6 +1427,7 @@ R.parsons = (s, root) => {
   const box = el('div', { class: 'result', hidden: '' });
   const btn = el('button', { class: 'primary', on: { click: async () => {
     if (!examTryStart(s)) return;
+    if (s.srv) return srvSubmit(s, box, 'parsons', { lines: items.map(it => [it.lv, s.lines[it.i]]) }, { order: items });
     const ok = (await sha(s.id, ...items.map(it => it.lv + ':' + s.lines[it.i]))) === s.key;
     const orderOk = ok || (await sha(s.id, ...items.map(it => s.lines[it.i]))) === s.okey;
     setScore(s, ok ? 1 : 0, { order: items });
@@ -1409,7 +1435,7 @@ R.parsons = (s, root) => {
     resultBox(box, ok ? 1 : 0, ok ? 'Верно!' : 'Пока неверно', ok ? '' : orderOk ? 'Порядок строк верный — проверьте отступы.' : 'Проверьте порядок строк.');
     examTryDone(s, box);
   } } }, 'Отправить');
-  root.append(el('p', { class: 'small' }, 'Перетаскивайте строки мышью или кнопками ↑ ↓; отступ — кнопками → ←.'), ul, el('div', { class: 'actions' }), box);
+  root.append(...[el('p', { class: 'small' }, 'Перетаскивайте строки мышью или кнопками ↑ ↓; отступ — кнопками → ←.'), ul, srvNote(s, box), el('div', { class: 'actions' }), box].filter(Boolean));
   $('.actions', root).append(btn);
 };
 
@@ -3130,26 +3156,46 @@ function examLive(box, td, g, ex) {
     const bad = [at, ev, su].find(x => x.error);
     if (bad) { info.textContent = 'Не удалось обновить: ' + errText(bad.error); return; }
     const t0 = ex.starts_at, subs = su.data.filter(s => s.created_at >= t0);
+    // Б-6: «балл браузера» (prelim_score) присылает сам студент, и через REST его можно подставить. Проверенный сервером
+    // балл (scores) главнее; непроверенные сдачи считаются по браузеру и помечаются, а сдача, где браузер показал больше,
+    // чем насчитал сервер, — «расхождение» (так выглядит подмена). Запрос — частями: список id в адресе ограничен
+    const ver = {};
+    for (let i = 0; i < subs.length; i += 150) {
+      const part = subs.slice(i, i + 150).map(s => s.id);
+      const r = await sb.from('scores').select('submission_id, score').in('submission_id', part).then(x => x, e => ({ error: e }));
+      if (r.error) { info.textContent = 'Не удалось обновить: ' + errText(r.error); return; }
+      (r.data || []).forEach(v => { ver[v.submission_id] = v.score; });
+    }
     const rows = students.map(x => {
       const uid = x.p && x.p.user_id, a = at.data.find(r => r.user_id === uid), e = ev.data.filter(r => r.user_id === uid);
       const away = e.filter(r => r.kind === 'focus' || r.kind === 'visible'), awaySec = e.filter(r => r.kind === 'focus').reduce((s, r) => s + (Math.max(0, Number(r.detail && r.detail.sec)) || 0), 0);
-      const best = {}; subs.filter(s => s.user_id === uid).forEach(s => { best[s.step_id] = Math.max(best[s.step_id] || 0, s.prelim_score || 0); });
+      const best = {}, mine = subs.filter(s => s.user_id === uid);
+      let pending = 0, mism = 0;
+      mine.forEach(s => {
+        const v = s.id in ver ? ver[s.id] : null;
+        if (v === null) pending++;
+        else if ((s.prelim_score || 0) > v + 1e-6) mism++;
+        best[s.step_id] = Math.max(best[s.step_id] || 0, v === null ? s.prelim_score || 0 : v);
+      });
       const pts = steps.reduce((s0, s) => s0 + s.cost * (best[s.id] || 0), 0);
       return { x, a, e, away: away.length, awaySec, fsExit: e.filter(r => r.kind === 'fullscreen_exit').length, blocked: e.filter(r => r.kind === 'paste_blocked').length,
-        pastes: e.filter(r => r.kind === 'paste' && !(r.detail && r.detail.own)).length, other: e.filter(r => r.kind === 'other_device').length, solved: Object.keys(best).length, pts };
+        pastes: e.filter(r => r.kind === 'paste' && !(r.detail && r.detail.own)).length, other: e.filter(r => r.kind === 'other_device').length, solved: Object.keys(best).length, pts, pending, mism };
     });
     const joined = rows.filter(r => r.a).length;
     info.textContent = 'Вошли ' + joined + ' из ' + rows.length + ' · сдали хотя бы один шаг ' + rows.filter(r => r.solved).length + ' · обновляется раз в 15 секунд, последнее — ' + hhmm(Date.now()) +
-      '. Баллы — предварительные (браузер студента); проверенные сервером — в ведомости после перепроверки.';
+      '. Баллы: проверенные сервером, а где проверки ещё не было — по данным браузера студента (≈). Сервер перепроверяет сдачи раз в полчаса; ' +
+      'ответы на вопросы с выбором и числом браузер не оценивает — до проверки они в баллах не видны.';
     const t = el('table', { class: 'grade examtab' });
     t.innerHTML = '<tr><th>Студент</th><th>Статус</th><th>Вход</th><th title="Уходил со страницы или из окна браузера">Уходы</th><th title="Выходил из полноэкранного режима">Экран</th><th title="Заблокированные вставки длинного текста извне / короткие вставки">Вставки</th><th>Шагов</th><th>Баллы</th><th></th></tr>' +
       rows.map(r => {
         const st = !r.x.p ? '<span class="badge">не входил на сайт</span>' : !r.a ? '<span class="badge">не вошёл</span>' : r.a.status === 'finished' ? '<span class="badge full">завершил</span>' : '<span class="badge part">пишет</span>';
         const warn = (r.other ? ' <span class="badge late" title="Пытался войти с другого устройства">другое устройство ×' + r.other + '</span>' : '') +
-          (ex.require_seb && r.x.p && (ex.seb_exempt || []).includes(r.x.p.user_id) ? ' <span class="badge late" title="В этой контрольной пишет без Safe Exam Browser">без SEB</span>' : '');
+          (ex.require_seb && r.x.p && (ex.seb_exempt || []).includes(r.x.p.user_id) ? ' <span class="badge late" title="В этой контрольной пишет без Safe Exam Browser">без SEB</span>' : '') +
+          (r.mism ? ' <span class="badge late mism" title="Браузер студента показал больше баллов, чем насчитала проверка на сервере. Так выглядит подмена балла в обход сайта — посмотрите сдачи">расхождение ×' + r.mism + '</span>' : '');
         return '<tr data-u="' + esc((r.x.p && r.x.p.user_id) || '') + '"><td>' + esc(r.x.r.full_name) + '</td><td>' + st + warn + '</td><td class="small">' + (r.a ? hhmm(r.a.started_at) + (r.a.seb ? ' · SEB' : '') + (r.a.ip ? ' · ' + esc(r.a.ip) : '') : '') + '</td>' +
           '<td' + (r.awaySec > 60 ? ' class="hot"' : '') + '>' + (r.away ? r.away + ' · ' + Math.round(r.awaySec / 60 * 10) / 10 + ' мин' : '') + '</td><td>' + (r.fsExit || '') + '</td><td' + (r.blocked ? ' class="hot"' : '') + '>' + (r.blocked || r.pastes ? r.blocked + ' / ' + r.pastes : '') + '</td>' +
-          '<td>' + (r.solved ? r.solved + ' из ' + steps.length : '') + '</td><td>' + (r.solved ? fmt(r.pts) + ' из ' + maxPts : '') + '</td><td></td></tr>';
+          '<td>' + (r.solved ? r.solved + ' из ' + steps.length : '') + '</td><td' + (r.pending ? ' title="Не проверено сервером сдач: ' + r.pending + '. Их баллы — по данным браузера студента"' : '') + '>' +
+          (r.solved ? (r.pending ? '≈ ' : '') + fmt(r.pts) + ' из ' + maxPts + (r.pending ? '' : ' <span class="small">проверено</span>') : '') + '</td><td></td></tr>';
       }).join('');
     if (isTeacher()) t.querySelectorAll('tr[data-u]').forEach(tr => {
       const r = rows.find(z => z.x.p && z.x.p.user_id === tr.dataset.u); if (!r) return;
