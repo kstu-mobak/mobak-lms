@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-aGl6KB/nGKOClQLS1kqQDkE2GflrmyQbU4O+SPhLvJg=' 'sha256-+j4NJgXYK3axjlZ8110meNpRF65lZziN7DBSf9Qz0sk=' https://cdnjs.cloudflare.com 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://tdyxkkylfhqpvdlbpwzs.supabase.co wss://tdyxkkylfhqpvdlbpwzs.supabase.co https://cdn.jsdelivr.net/pyodide/v0.26.4/full/; worker-src blob:; base-uri 'self'; form-action 'self'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-aGl6KB/nGKOClQLS1kqQDkE2GflrmyQbU4O+SPhLvJg=' 'sha256-33WkrLND+WNtw89vPFZfu3NVIp25O8YnWmxEfmN6gD4=' https://cdnjs.cloudflare.com 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://tdyxkkylfhqpvdlbpwzs.supabase.co wss://tdyxkkylfhqpvdlbpwzs.supabase.co https://cdn.jsdelivr.net/pyodide/v0.26.4/full/; worker-src blob:; base-uri 'self'; form-action 'self'; object-src 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%228%22 fill=%22%235b3df5%22/%3E%3Crect x=%227%22 y=%227%22 width=%228%22 height=%228%22 rx=%222%22 fill=%22%23ffc93c%22/%3E%3Crect x=%2217%22 y=%2217%22 width=%228%22 height=%228%22 rx=%222%22 fill=%22%23ffc93c%22/%3E%3Crect x=%2217%22 y=%227%22 width=%228%22 height=%228%22 rx=%222%22 fill=%22%23fff%22 opacity=%22.3%22/%3E%3Crect x=%227%22 y=%2217%22 width=%228%22 height=%228%22 rx=%222%22 fill=%22%23fff%22 opacity=%22.3%22/%3E%3C/svg%3E">
 <title>МОБАК — курс</title>
@@ -1539,6 +1539,12 @@ R.code = (s, root) => {
       el('div', {}, '<div>Ожидаемый вывод</div><pre>' + esc(ex[1]) + '</pre>'));
     root.appendChild(io);
   });
+  // задачу проверяет только сервер (SERVER_ONLY в build.py): предупредить до первой попытки — иначе «Запустить» без ошибки
+  // печатает False там, где браузер не справился, и студент ищет ошибку в верном решении
+  const srvNote = () => 'Эту задачу браузер проверить не может: ' + esc(s.server) + '. Поэтому «Запустить» покажет False в части проверок даже ' +
+    'у верного решения — это ограничение браузера, а не ошибка в коде. Нажмите «Отправить»: решение проверит сервер с полной библиотекой, ' +
+    'балл появится после ближайшей перепроверки (раз в час с 08:00 до 23:00).';
+  if (s.server) root.appendChild(el('div', { class: 'note srvnote' }, '<b>Проверка на сервере.</b> ' + srvNote()));
   const host = el('div', { class: 'editor' }, '<div class="ed-h"><span>Ваше решение</span><span>Python 3.12</span></div>');
   root.appendChild(host);
   const ed = makeEditor(host, r.code !== undefined ? r.code : tpl, v => { r.code = v; save(); });
@@ -1553,8 +1559,7 @@ R.code = (s, root) => {
     if (s.server) {   // в браузере эту задачу не проверить — только сохранить для серверной перепроверки
       r.code = code; r.att = (r.att || 0) + 1; r.pending = code; save();
       API.submit(s, 'code', { code }, null, '');
-      return resultBox(box, 0.5, 'Решение сохранено для проверки на сервере',
-        'Эту задачу браузер проверить не может: ' + esc(s.server) + '. Балл появится после серверной перепроверки. Пока можно проверить части решения кнопкой «Запустить».');
+      return resultBox(box, 0.5, 'Решение сохранено для проверки на сервере', srvNote());
     }
     check.disabled = true; check.textContent = 'Проверяем…';
     try {
@@ -1583,7 +1588,8 @@ R.code = (s, root) => {
       const code = ed.get();
       const res = JSON.parse(await py('code_run', [s.header, code, s.footer, runIn.value], (s.tl || 5) * 3000, s.header + '\n' + code + '\n' + s.footer));
       runOut.className = 'result' + (res.err ? ' bad' : '');
-      runOut.innerHTML = '<div class="ttl">Вывод программы</div><pre>' + (esc(res.out) || '<i>(пусто)</i>') + '</pre>' + (res.err ? 'Ошибка: <code>' + esc(res.err) + '</code>' : '');
+      runOut.innerHTML = '<div class="ttl">Вывод программы</div><pre>' + (esc(res.out) || '<i>(пусто)</i>') + '</pre>' + (res.err ? 'Ошибка: <code>' + esc(res.err) + '</code>' : '') +
+        (s.server ? '<div class="note">' + srvNote() + '</div>' : '');
       runOut.hidden = false;
     } catch (e) { runOut.className = 'result bad'; runOut.innerHTML = e.timeout ? 'Превышено время работы (возможно, бесконечный цикл).' : esc(e.message); runOut.hidden = false; }
     runBtn.disabled = false; runBtn.textContent = 'Запустить';
