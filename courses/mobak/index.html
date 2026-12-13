@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-aGl6KB/nGKOClQLS1kqQDkE2GflrmyQbU4O+SPhLvJg=' 'sha256-oY6NCMXNaYWCBWF/gjh6tRHtMytmDXQX3JW+OU9gRmU=' https://cdnjs.cloudflare.com 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://tdyxkkylfhqpvdlbpwzs.supabase.co wss://tdyxkkylfhqpvdlbpwzs.supabase.co https://cdn.jsdelivr.net/pyodide/v0.26.4/full/; worker-src blob:; base-uri 'self'; form-action 'self'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-aGl6KB/nGKOClQLS1kqQDkE2GflrmyQbU4O+SPhLvJg=' 'sha256-+j4NJgXYK3axjlZ8110meNpRF65lZziN7DBSf9Qz0sk=' https://cdnjs.cloudflare.com 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://tdyxkkylfhqpvdlbpwzs.supabase.co wss://tdyxkkylfhqpvdlbpwzs.supabase.co https://cdn.jsdelivr.net/pyodide/v0.26.4/full/; worker-src blob:; base-uri 'self'; form-action 'self'; object-src 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%228%22 fill=%22%235b3df5%22/%3E%3Crect x=%227%22 y=%227%22 width=%228%22 height=%228%22 rx=%222%22 fill=%22%23ffc93c%22/%3E%3Crect x=%2217%22 y=%2217%22 width=%228%22 height=%228%22 rx=%222%22 fill=%22%23ffc93c%22/%3E%3Crect x=%2217%22 y=%227%22 width=%228%22 height=%228%22 rx=%222%22 fill=%22%23fff%22 opacity=%22.3%22/%3E%3Crect x=%227%22 y=%2217%22 width=%228%22 height=%228%22 rx=%222%22 fill=%22%23fff%22 opacity=%22.3%22/%3E%3C/svg%3E">
 <title>МОБАК — курс</title>
@@ -2178,10 +2178,13 @@ async function examCheck(m, l, want) {
   const ex = (await myExams()).find(e => e.section_id === l.mod.sectionId);
   if (!ex) {
     if (EXAM_MODE === null) { const r = await sb.rpc('my_exam_mode', { p_course: COURSE }).then(x => x, e => ({ error: e })); EXAM_MODE = !r.error && !!r.data; }
-    if (!EXAM_MODE) return false;
+    // v15: итоговый тест сервер принимает только на контрольной — и без режима контрольной у группы
+    const test = category(l.title) === 'test';
+    if (!EXAM_MODE && !test) return false;
     m.className = ''; m.innerHTML = '';
     m.appendChild(el('h1', { class: 'lesson-h' }, esc(l.title)));
-    m.appendChild(el('section', { class: 'pblock examgate' }, '<h2>Контрольная откроется на паре</h2><p>Когда преподаватель её начнёт, обновите страницу и введите код с доски. ' +
+    m.appendChild(el('section', { class: 'pblock examgate' }, '<h2>Контрольная откроется на паре</h2><p>' +
+      (test ? 'Итоговый тест принимается только на контрольной. ' : '') + 'Когда преподаватель её начнёт, обновите страницу и введите код с доски. ' +
       (/КТ-\d/.test(l.title) ? 'А пока — <a href="#tools/kt/' + l.key + '">пробная ' + esc(l.title.replace(/\..*$/, '')) + '</a> с таймером и без баллов. ' : '') +
       'Если контрольную пишут в Safe Exam Browser, подготовьте его заранее: ' + sebLinks() + '.</p>'));
     lessonLinks(m, l);
