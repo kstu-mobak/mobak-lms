@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-aGl6KB/nGKOClQLS1kqQDkE2GflrmyQbU4O+SPhLvJg=' 'sha256-33WkrLND+WNtw89vPFZfu3NVIp25O8YnWmxEfmN6gD4=' https://cdnjs.cloudflare.com 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://tdyxkkylfhqpvdlbpwzs.supabase.co wss://tdyxkkylfhqpvdlbpwzs.supabase.co https://cdn.jsdelivr.net/pyodide/v0.26.4/full/; worker-src blob:; base-uri 'self'; form-action 'self'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-aGl6KB/nGKOClQLS1kqQDkE2GflrmyQbU4O+SPhLvJg=' 'sha256-/V65Mv+vV+KroS+YyHmwqyWZjDm4VpFxgf15EHMLW3k=' https://cdnjs.cloudflare.com 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://tdyxkkylfhqpvdlbpwzs.supabase.co wss://tdyxkkylfhqpvdlbpwzs.supabase.co https://cdn.jsdelivr.net/pyodide/v0.26.4/full/; worker-src blob:; base-uri 'self'; form-action 'self'; object-src 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%228%22 fill=%22%235b3df5%22/%3E%3Crect x=%227%22 y=%227%22 width=%228%22 height=%228%22 rx=%222%22 fill=%22%23ffc93c%22/%3E%3Crect x=%2217%22 y=%2217%22 width=%228%22 height=%228%22 rx=%222%22 fill=%22%23ffc93c%22/%3E%3Crect x=%2217%22 y=%227%22 width=%228%22 height=%228%22 rx=%222%22 fill=%22%23fff%22 opacity=%22.3%22/%3E%3Crect x=%227%22 y=%2217%22 width=%228%22 height=%228%22 rx=%222%22 fill=%22%23fff%22 opacity=%22.3%22/%3E%3C/svg%3E">
 <title>МОБАК — курс</title>
@@ -1118,6 +1118,101 @@ if not hasattr(hashlib, "pbkdf2_hmac"):
         return dkey[:dklen]
     hashlib.pbkdf2_hmac = pbkdf2_hmac
 
+# RSA-OAEP: в браузерной сборке cryptography (Pyodide) шифрование OAEP не работает — UnsupportedAlgorithm при любом хеше
+# (не настраивается OAEP-хеш в OpenSSL сборки), PSS и PKCS1v15 работают. Ключи — Rust-объекты, их методы не подменить,
+# поэтому в коде с «OAEP» вызовы x.encrypt(...) / x.decrypt(...) переписываются на _mobak_encrypt(x, ...) / _mobak_decrypt(x, ...):
+# сначала настоящий метод, а при UnsupportedAlgorithm у RSA-ключа с OAEP — OAEP на чистом Python по RFC 8017
+# (сверено с настоящей cryptography 42.0.5 в обе стороны). На сервере грейдер работает с полной библиотекой.
+def _oaep_parts(pad):
+    from cryptography.hazmat.primitives import hashes
+    def H(data, algo):
+        h = hashes.Hash(algo); h.update(data); return h.finalize()
+    def mgf1(seed, n, algo):
+        out, c = b"", 0
+        while len(out) < n:
+            out += H(seed + c.to_bytes(4, "big"), algo); c += 1
+        return out[:n]
+    return H, mgf1, pad._algorithm, pad._mgf._algorithm, (pad._label or b"")
+
+def _is_oaep(pad):
+    from cryptography.hazmat.primitives.asymmetric import padding
+    return isinstance(pad, padding.OAEP)
+
+def _oaep_encrypt(pub, msg, pad):
+    H, mgf1, ha, ma, label = _oaep_parts(pad)
+    nums = pub.public_numbers()
+    k, hl = (nums.n.bit_length() + 7) // 8, ha.digest_size
+    msg = bytes(msg)
+    if len(msg) > k - 2 * hl - 2:
+        raise ValueError("Encryption failed")
+    db = H(label, ha) + b"\x00" * (k - len(msg) - 2 * hl - 2) + b"\x01" + msg
+    seed = __import__("os").urandom(hl)
+    mdb = bytes(a ^ b for a, b in zip(db, mgf1(seed, k - hl - 1, ma)))
+    mseed = bytes(a ^ b for a, b in zip(seed, mgf1(mdb, hl, ma)))
+    return pow(int.from_bytes(b"\x00" + mseed + mdb, "big"), nums.e, nums.n).to_bytes(k, "big")
+
+def _oaep_decrypt(priv, ct, pad):
+    H, mgf1, ha, ma, label = _oaep_parts(pad)
+    pn = priv.private_numbers()
+    n = pn.public_numbers.n
+    k, hl = (n.bit_length() + 7) // 8, ha.digest_size
+    ct = bytes(ct)
+    if len(ct) != k or k < 2 * hl + 2:
+        raise ValueError("Decryption failed")
+    c = int.from_bytes(ct, "big")
+    if c >= n:
+        raise ValueError("Decryption failed")
+    m1, m2 = pow(c, pn.dmp1, pn.p), pow(c, pn.dmq1, pn.q)   # CRT
+    em = (m2 + pn.q * ((pn.iqmp * (m1 - m2)) % pn.p)).to_bytes(k, "big")
+    mseed, mdb = em[1:1 + hl], em[1 + hl:]
+    seed = bytes(a ^ b for a, b in zip(mseed, mgf1(mdb, hl, ma)))
+    db = bytes(a ^ b for a, b in zip(mdb, mgf1(seed, k - hl - 1, ma)))
+    rest = db[hl:].lstrip(b"\x00")
+    if em[0] != 0 or db[:hl] != H(label, ha) or not rest or rest[0] != 1:
+        raise ValueError("Decryption failed")
+    return rest[1:]
+
+def _oaep_args(a, kw, name):
+    a = list(a)
+    data = a.pop(0) if a else kw.get(name)
+    pad = a.pop(0) if a else kw.get("padding")
+    return data, pad
+
+def _mobak_encrypt(obj, *a, **kw):
+    try:
+        return obj.encrypt(*a, **kw)
+    except Exception as e:
+        if type(e).__name__ != "UnsupportedAlgorithm":
+            raise
+        from cryptography.hazmat.primitives.asymmetric import rsa
+        data, pad = _oaep_args(a, kw, "plaintext")
+        if not (isinstance(obj, rsa.RSAPublicKey) and _is_oaep(pad)):
+            raise
+    return _oaep_encrypt(obj, data, pad)
+
+def _mobak_decrypt(obj, *a, **kw):
+    try:
+        return obj.decrypt(*a, **kw)
+    except Exception as e:
+        if type(e).__name__ != "UnsupportedAlgorithm":
+            raise
+        from cryptography.hazmat.primitives.asymmetric import rsa
+        data, pad = _oaep_args(a, kw, "ciphertext")
+        if not (isinstance(obj, rsa.RSAPrivateKey) and _is_oaep(pad)):
+            raise
+    return _oaep_decrypt(obj, data, pad)
+
+class _OaepCalls(ast.NodeTransformer):
+    def visit_Call(self, node):
+        self.generic_visit(node)
+        f = node.func
+        if isinstance(f, ast.Attribute) and f.attr in ("encrypt", "decrypt"):
+            fn = ast.Name("_mobak_" + f.attr, ast.Load())
+            return ast.copy_location(ast.Call(ast.copy_location(fn, f), [f.value] + node.args, node.keywords), node)
+        return node
+
+_OAEP_NAMES = {"_mobak_encrypt": _mobak_encrypt, "_mobak_decrypt": _mobak_decrypt}
+
 # Пакеты с C/Rust-расширениями нельзя выгружать между запусками: повторный импорт создаёт новые классы,
 # и isinstance в cryptography перестаёт узнавать свои же объекты. Их оставляем в sys.modules.
 _KEEP = ("cryptography", "numpy", "_cffi_backend", "cffi", "hashlib", "_hashlib", "hmac", "secrets", "base64", "typing")
@@ -1146,6 +1241,9 @@ def _run(header, code, footer, stdin, tree=None, extra=None):
     sys.stdin, sys.stdout, sys.stderr = io.StringIO(stdin), out, io.StringIO()
     err = ""
     try:
+        if "OAEP" in script:   # см. _OaepCalls выше
+            tree = ast.fix_missing_locations(_OaepCalls().visit(tree if tree is not None else ast.parse(script, "solution.py")))
+            extra = dict(extra or {}, **_OAEP_NAMES)
         g = {"__name__": "__main__", "__builtins__": builtins}
         g.update(extra or {})
         exec(compile(script if tree is None else tree, "solution.py", "exec"), g)
