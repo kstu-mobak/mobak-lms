@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-aGl6KB/nGKOClQLS1kqQDkE2GflrmyQbU4O+SPhLvJg=' 'sha256-a38uKZxfXW1a4rHpiajZfYYbOnyg4pduZSDqOkr3j7k=' https://cdnjs.cloudflare.com 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://tdyxkkylfhqpvdlbpwzs.supabase.co wss://tdyxkkylfhqpvdlbpwzs.supabase.co https://cdn.jsdelivr.net/pyodide/v0.27.7/full/; worker-src blob:; base-uri 'self'; form-action 'self'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-aGl6KB/nGKOClQLS1kqQDkE2GflrmyQbU4O+SPhLvJg=' 'sha256-UmuMU7/j2jjelxReO1qh4V0o5j9TdmYBY6BYpPRRiwE=' https://cdnjs.cloudflare.com 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://tdyxkkylfhqpvdlbpwzs.supabase.co wss://tdyxkkylfhqpvdlbpwzs.supabase.co https://cdn.jsdelivr.net/pyodide/v0.27.7/full/; worker-src blob:; base-uri 'self'; form-action 'self'; object-src 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%228%22 fill=%22%235b3df5%22/%3E%3Crect x=%227%22 y=%227%22 width=%228%22 height=%228%22 rx=%222%22 fill=%22%23ffc93c%22/%3E%3Crect x=%2217%22 y=%2217%22 width=%228%22 height=%228%22 rx=%222%22 fill=%22%23ffc93c%22/%3E%3Crect x=%2217%22 y=%227%22 width=%228%22 height=%228%22 rx=%222%22 fill=%22%23fff%22 opacity=%22.3%22/%3E%3Crect x=%227%22 y=%2217%22 width=%228%22 height=%228%22 rx=%222%22 fill=%22%23fff%22 opacity=%22.3%22/%3E%3C/svg%3E">
 <title>МОБАК — курс</title>
@@ -2253,17 +2253,20 @@ const linkBtn = (text, fn) => el('button', { class: 'link', on: { click: fn } },
 let TD = null;   // данные панели: roster, profiles, best (v_best), сроки, группы, ссылки, устные проверки — только то, что разрешает RLS
 async function teacherData(force) {
   if (TD && !force && Date.now() - TD.at < 60000) return TD;
-  const names = ['roster', 'profiles', 'v_best', 'deadlines', 'extensions', 'groups', 'teacher_groups', 'group_deadlines', 'group_invites', 'oral_checks', 'bonus_points'];
-  const res = await Promise.all(names.map(t => t === 'v_best' ? allRows(() => sb.from(t).select('*').order('user_id').order('step_id')) : sb.from(t).select('*').limit(100000)).concat(
+  const names = ['roster', 'profiles', 'v_best', 'deadlines', 'extensions', 'groups', 'teacher_groups', 'group_deadlines', 'group_invites', 'oral_checks', 'bonus_points', 'group_closures', 'final_grades'];
+  const res = await Promise.all(names.map(t => t === 'v_best' ? allRows(() => sb.from(t).select('*').order('user_id').order('step_id'))
+    : t === 'final_grades' ? allRows(() => sb.from(t).select('*').order('closure_id').order('email')) : sb.from(t).select('*').limit(100000)).concat(
     [sb.from('enrollment_requests').select('*').eq('status', 'pending').order('created_at').limit(1000)]));
-  for (const x of res.slice(0, -1)) if (x.error) throw x.error;
-  const all = res.map(x => x.data);
+  for (const x of res.slice(0, names.length - 2)) if (x.error) throw x.error;   // снимков закрытия может не быть в старой схеме (до миграции v16) — это не ошибка панели
+  const all = res.map((x, i) => i >= names.length - 2 && x.error ? [] : x.data);
   // этот курс: группы курса, строки списка курса, назначения и ссылки — на группы курса
   const groups = all[5].filter(g => (g.course || 'mobak') === COURSE), gset = new Set(groups.map(g => g.group_name));
   const roster = all[0].filter(r => (r.course || 'mobak') === COURSE), [, profiles, best, deadlines, ext] = all;
-  const tg = all[6].filter(t => gset.has(t.group_name)), gd = all[7].filter(x => gset.has(x.group_name)), inv = all[8].filter(x => gset.has(x.group_name)), [, , , , , , , , , oral, bonus] = all;
+  const tg = all[6].filter(t => gset.has(t.group_name)), gd = all[7].filter(x => gset.has(x.group_name)), inv = all[8].filter(x => gset.has(x.group_name)), [, , , , , , , , , oral, bonus, clAll, finAll] = all;
   const reqs = res[res.length - 1].error ? [] : res[res.length - 1].data.filter(q => q.course === COURSE);   // заявок может не быть в старой схеме
-  TD = { roster, profiles, best, deadlines, ext, groups, tg, gd, inv, oral, bonus, reqs, at: Date.now() };
+  // снимки закрытых групп: закрытия курса и их строки ведомости
+  const closures = clAll.filter(c => gset.has(c.group_name)), cids = new Set(closures.map(c => c.id)), finals = finAll.filter(f => cids.has(f.closure_id));
+  TD = { roster, profiles, best, deadlines, ext, groups, tg, gd, inv, oral, bonus, closures, finals, reqs, at: Date.now() };
   return TD;
 }
 const reloadPanel = async sub => { TD = null; await teacher(sub); };
@@ -2325,8 +2328,8 @@ function setGroup(g) { try { localStorage.setItem(GKEY(), g); } catch (e) {} }
 function groupOptions(groups, cur, extra) {
   const o = (v, t) => '<option value="' + esc(v) + '"' + (v === cur ? ' selected' : '') + '>' + esc(t) + '</option>';
   const act = groups.filter(g => !g.archived), arch = groups.filter(g => g.archived);
-  return (extra || []).map(([v, t]) => o(v, t)).join('') + act.map(g => o(g.group_name, g.group_name + (g.term ? ' · ' + g.term : ''))).join('') +
-    (arch.length ? '<optgroup label="Архив">' + arch.map(g => o(g.group_name, g.group_name + (g.term ? ' · ' + g.term : ''))).join('') + '</optgroup>' : '');
+  return (extra || []).map(([v, t]) => o(v, t)).join('') + act.map(g => o(g.group_name, g.group_name + (g.term ? ' · ' + g.term : '') + (g.closed_at ? ' · закрыта' : ''))).join('') +
+    (arch.length ? '<optgroup label="Архив">' + arch.map(g => o(g.group_name, g.group_name + (g.term ? ' · ' + g.term : '') + (g.closed_at ? ' · закрыта' : ''))).join('') + '</optgroup>' : '');
 }
 // студенты выбранной группы ('' — все текущие, '-' — без группы)
 function inGroup(rows, td, g) {
@@ -2458,7 +2461,7 @@ function groupCard(g, td, rows, now) {
   const nd = nextDue(td, g.group_name, now);
   const staff = td.tg.filter(t => t.group_name === g.group_name).map(t => nameOf(td, t.email) + ((td.roster.find(r => r.email === t.email) || {}).role === 'assistant' ? ' (ассистент)' : ''));
   const c = el('section', { class: 'gcard' + (g.archived ? ' archived' : '') });
-  c.innerHTML = '<header><h2>' + esc(g.group_name) + '</h2>' + (g.term ? '<span class="small">' + esc(g.term) + '</span>' : '') + (g.archived ? '<span class="badge">архив</span>' : '') + '</header>' +
+  c.innerHTML = '<header><h2>' + esc(g.group_name) + '</h2>' + (g.term ? '<span class="small">' + esc(g.term) + '</span>' : '') + (g.archived ? '<span class="badge">архив</span>' : '') + (g.closed_at ? '<span class="badge late">закрыта</span>' : '') + '</header>' +
     '<div class="gstats"><div><b>' + st.length + '</b><span>' + plural(st.length, 'студент', 'студента', 'студентов') + '</span></div><div><b>' + joined + '</b><span>вошли на сайт</span></div>' +
     '<div><b>' + fmt(avg) + '</b><span title="' + UNI.map(u => u.short).join(' + ') + ' + доп., без экзамена">средний итог</span></div><div><b>' + pend + '</b><span>ждут проверки</span></div></div>' +
     '<ul class="gnotes">' + [nd ? 'Ближайший срок: ' + esc(nd.label) + ' — ' + fmtDate(nd.due) : 'Ближайших сроков нет',
@@ -2472,7 +2475,7 @@ function groupCard(g, td, rows, now) {
   a.append(pbtn('Ведомость', () => { setGroup(g.group_name); location.hash = 'teacher/sheet'; }, true),
     pbtn('Устная проверка', () => { setGroup(g.group_name); location.hash = 'teacher/oral'; }),
     pbtn('Сроки', () => { DLG = g.group_name; location.hash = 'teacher/deadlines'; }));
-  if (isTeacher()) a.append(pbtn('Добавить списком', () => addStudents(td, g.group_name)));
+  if (isTeacher() && !g.closed_at) a.append(pbtn('Добавить списком', () => addStudents(td, g.group_name)));
   if (isAdmin()) a.append(pbtn(g.archived ? 'Вернуть из архива' : 'В архив', async () => {
     if (!g.archived && !confirm('Отправить группу ' + g.group_name + ' в архив? Данные останутся, ссылка для записи перестанет работать.')) return;
     const { error } = await sb.from('groups').update({ archived: !g.archived }).eq('group_name', g.group_name);
@@ -2591,8 +2594,12 @@ function sheetPage(m, td) {
   const q = $('.shQ', bar); q.value = SHEET.q;
   const info = el('p', { class: 'small' });
   m.appendChild(info);
+  // закрытая группа: итог зафиксирован снимком, добавлять студентов и продлевать срок нельзя (то же проверяет база)
+  const cur = g && g !== '-' ? td.groups.find(x => x.group_name === g) : null, closed = !!(cur && cur.closed_at);
+  if (closed) m.appendChild(closedNote(td, cur, shown));
   const acts = el('div', { class: 'actions' });
-  if (isTeacher()) acts.append(pbtn('Добавить студентов', () => addStudents(td, g)), pbtn('Продлить срок', () => extendForm(shown)));
+  if (isTeacher() && !closed) acts.append(pbtn('Добавить студентов', () => addStudents(td, g)), pbtn('Продлить срок', () => extendForm(shown)));
+  if (isTeacher() && cur && !closed) acts.append(pbtn('Закрыть группу…', () => closeGroupDialog(g)));
   const ex = el('span', { class: 'exp' }); ex.append(pbtn('Скачать xlsx', () => xlsx(filtered(), g)), pbtn('CSV', () => csv(filtered(), g)));
   acts.appendChild(ex);
   m.appendChild(acts);
@@ -2664,7 +2671,7 @@ function teacherStudent(m, x, td) {
   const acts = el('div', { class: 'actions' });
   if (isTeacher()) {
     const others = myGroups(td).filter(g => !g.archived && g.group_name !== x.r.group_name);
-    acts.append(pbtn('Продлить срок', () => extendForm([x], x.p.user_id)));
+    if (!(td.groups.find(z => z.group_name === x.r.group_name) || {}).closed_at) acts.append(pbtn('Продлить срок', () => extendForm([x], x.p.user_id)));
     if (others.length) {
       const sel = el('select', { 'aria-label': 'Перевести в группу' }, '<option value="">Перевести в группу…</option>' + groupOptions(others, '', []));
       sel.onchange = async () => {
@@ -2787,26 +2794,105 @@ function exportRows(rows) {
   return [head].concat(rows.map((x, i) => [i + 1, x.r.full_name, x.r.email, x.r.group_name || '', ...x.mods.map(r2), r2(x.total),
     ...x.uni.mods.flatMap(u => [r2(u.rating), r2(u.points)]), r2(x.uni.bonus), r2(x.uni.total), [...x.rej].join(', '), x.pend, x.last ? fmtDate(x.last) : '']));
 }
-const exportName = (g, ext) => COURSE_NAME.replace(/[^\p{L}\p{N}-]+/gu, '_') + '_ведомость_' + (g && g !== '-' ? g.replace(/[^\p{L}\p{N}-]+/gu, '_') + '_' : '') + new Date().toISOString().slice(0, 10) + '.' + ext;
-function csv(rows, g) {
+const exportName = (g, ext, suffix) => COURSE_NAME.replace(/[^\p{L}\p{N}-]+/gu, '_') + '_ведомость_' + (g && g !== '-' ? g.replace(/[^\p{L}\p{N}-]+/gu, '_') + '_' : '') + new Date().toISOString().slice(0, 10) + (suffix || '') + '.' + ext;
+
+/* закрытие группы: снимок ведомости строится из той же exportRows, что выгрузка, — столбец в столбец */
+function closeRows(rows) {
+  const data = exportRows(rows), r2 = v => Math.round(v * 100) / 100;
+  return { head: data[0], rows: rows.map((x, i) => ({ user_id: x.p ? x.p.user_id : null, email: x.r.email, full_name: x.r.full_name, cells: data[i + 1],
+    total_on_time: r2(x.total), uni_total: r2(x.uni.total), bonus: r2(x.uni.bonus) })) };
+}
+// действующий (не открытый заново) снимок группы и его строки
+const closureOf = (td, name) => td.closures.filter(c => c.group_name === name && !c.reopened_at).sort((a, b) => a.id - b.id).pop() || null;
+const finalsOf = (td, cl) => td.finals.filter(f => f.closure_id === cl.id).sort((a, b) => (+a.cells[0] || 0) - (+b.cells[0] || 0));
+// зафиксированная ведомость: заголовок и строки берутся из снимка как есть, без повторного расчёта
+function snapshotExport(closure, finals, kind) {
+  const data = [closure.head].concat(finals.map(f => f.cells)), opt = { data, suffix: '_зафиксирована_' + String(closure.closed_at).slice(0, 10) };
+  return kind === 'xlsx' ? xlsx(null, closure.group_name, opt) : csv(null, closure.group_name, opt);
+}
+function closedNote(td, cur, shown) {
+  const cl = closureOf(td, cur.group_name), fin = cl ? finalsOf(td, cl) : [];
+  const when = new Date(cl ? cl.closed_at : cur.closed_at).toLocaleDateString('ru-RU');
+  const box = el('div', { class: 'result gclosed' }, '<b>Группа закрыта ' + when + (cl && cl.closed_by ? ' (' + esc(nameOf(td, cl.closed_by)) + ')' : '') + '.</b> Итог зафиксирован — в AVN переносите из зафиксированной ведомости.' +
+    (cl && cl.reason ? '<div class="small">Причина закрытия: ' + esc(cl.reason) + '</div>' : ''));
+  const diff = fin.filter(f => { const x = shown.find(z => z.r.email === f.email); return x && Math.abs(x.uni.total - f.uni_total) > 0.01; }).length;
+  if (diff) box.appendChild(el('div', { class: 'small warn gdiff' }, 'У ' + diff + ' ' + plural(diff, 'студента', 'студентов', 'студентов') + ' текущий расчёт отличается от зафиксированного. Снимок не меняется; в таблице ниже — текущий расчёт.'));
+  const a = el('div', { class: 'actions' });
+  if (cl) a.append(pbtn('Зафиксированная ведомость: xlsx', () => snapshotExport(cl, fin, 'xlsx')), pbtn('Зафиксированная ведомость: CSV', () => snapshotExport(cl, fin, 'csv')));
+  if (isAdmin()) a.append(pbtn('Открыть заново…', () => reopenDialog(cur.group_name)));
+  if (a.children.length) box.appendChild(a);
+  return box;
+}
+async function closeGroupDialog(g) {
+  let fresh;
+  try { fresh = await teacherData(true); } catch (e) { return toast(errText(e)); }   // состав и баллы — свежие, не из кэша минуты назад
+  const first = inGroup(studentRows(fresh), fresh, g);
+  if (!first.length) return toast('В группе нет студентов — закрывать нечего');
+  const pend = first.reduce((a, x) => a + x.pend, 0);
+  const md = el('div', { class: 'modal' });
+  md.innerHTML = '<div class="box"><h2>Закрыть группу ' + esc(g) + '</h2>' +
+    '<p>Сейчас зафиксируется итоговая ведомость: ' + first.length + ' ' + plural(first.length, 'студент', 'студента', 'студентов') + ', баллы в срок, баллы модулей вуза, допбаллы и итог без экзамена — ровно как в выгрузке. Снимок потом не меняется, даже если баллы пересчитаются.</p>' +
+    '<p>Сдачи, которые ещё ждут проверки: <b>' + pend + '</b>' + (pend ? ' — их баллы в снимок не войдут. Лучше дождаться перепроверки (раз в час) и закрыть группу после неё.' : '.') + '</p>' +
+    '<p class="warn">После закрытия будут заблокированы изменения баллов группы, сроков, допбаллов, устных проверок и состава группы. Открыть группу заново сможет только руководитель курса, указав причину.</p>' +
+    '<p><label>Причина <span class="small">(необязательно)</span> <input type="text" class="clR" maxlength="500" placeholder="например: итог за осенний семестр"></label></p>' +
+    '<div class="actions"><button class="primary clOk">Закрыть и зафиксировать</button><button class="clX">Отмена</button></div></div>';
+  document.body.appendChild(md);
+  $('.clX', md).onclick = () => md.remove();
+  md.addEventListener('click', e => { if (e.target === md) md.remove(); });
+  const ok = $('.clOk', md);
+  ok.onclick = async () => {
+    ok.disabled = true;
+    // строки пересобираем в момент нажатия: окно могло висеть открытым, а снимок — официальная запись оценок
+    let cur;
+    try { cur = await teacherData(true); } catch (e) { ok.disabled = false; return toast(errText(e)); }
+    const rows = inGroup(studentRows(cur), cur, g);
+    if (!rows.length) { ok.disabled = false; return toast('В группе нет студентов — закрывать нечего'); }
+    const snap = closeRows(rows), config = { weights: WEIGHTS, uni_modules: UNI, bonus_max: BONUS_MAX };
+    if (CONFIG && CONFIG.course_build) config.course_build = CONFIG.course_build;
+    const { error } = await sb.rpc('group_close', { p_group: g, p_reason: $('.clR', md).value.trim() || null, p_config: config, p_head: snap.head, p_rows: snap.rows });
+    ok.disabled = false;
+    if (error) return toast(errText(error));
+    md.remove();
+    await reloadPanel('sheet');
+    toast('Группа ' + g + ' закрыта, ведомость зафиксирована');
+  };
+}
+function reopenDialog(g) {
+  const md = el('div', { class: 'modal' });
+  md.innerHTML = '<div class="box"><h2>Открыть группу ' + esc(g) + ' заново</h2><p class="small">Зафиксированная ведомость остаётся в архиве с вашей причиной; изменения баллов, сроков, допбаллов и состава снова станут возможны. Причина обязательна (не меньше 3 символов).</p>' +
+    '<p><label>Причина <input type="text" class="roR" maxlength="500"></label></p><div class="actions"><button class="primary roOk">Открыть заново</button><button class="roX">Отмена</button></div></div>';
+  document.body.appendChild(md);
+  $('.roX', md).onclick = () => md.remove();
+  const ok = $('.roOk', md);
+  ok.onclick = async () => {
+    ok.disabled = true;
+    const { error } = await sb.rpc('group_reopen', { p_group: g, p_reason: $('.roR', md).value });
+    ok.disabled = false;
+    if (error) return toast(errText(error));
+    md.remove();
+    await reloadPanel('sheet');
+    toast('Группа ' + g + ' открыта заново');
+  };
+}
+function csv(rows, g, opt) {
   // текст, начинающийся с = + - @, Excel считает формулой (ФИО из заявки на запись пишет сам человек) — перед ним апостроф
   const q = v => '"' + String(v).replace(/^[=+\-@\t\r]/, "'$&").replace(/"/g, '""') + '"';
-  const lines = exportRows(rows).map(r => r.map(v => typeof v === 'number' ? '"' + fmt(v) + '"' : q(v)).join(';'));
-  const a = el('a', { href: URL.createObjectURL(new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' })), download: exportName(g, 'csv') });
+  const lines = (opt && opt.data || exportRows(rows)).map(r => r.map(v => typeof v === 'number' ? '"' + fmt(v) + '"' : q(v)).join(';'));
+  const a = el('a', { href: URL.createObjectURL(new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' })), download: exportName(g, 'csv', opt && opt.suffix) });
   document.body.appendChild(a); a.click(); a.remove();
 }
 // xlsx — библиотека SheetJS загружается только по кнопке
 let XLSXP = null;
-async function xlsx(rows, g) {
+async function xlsx(rows, g, opt) {
   try {
     if (!window.XLSX) await (XLSXP = XLSXP || new Promise((ok, no) => { const s = el('script', { src: 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js', integrity: 'sha512-r22gChDnGvBylk90+2e/ycr3RVrDi8DIOkIGNhJlKfuyQM4tIRAI062MaV8sfjQKYVGjOBaZBOA87z+IhZE9DA==', crossorigin: 'anonymous' }); s.onload = ok; s.onerror = () => { XLSXP = null; no(new Error('нет связи')); }; document.head.appendChild(s); }));
   } catch (e) { return toast('Не удалось загрузить выгрузку xlsx — скачайте CSV'); }
-  const data = exportRows(rows), ws = window.XLSX.utils.aoa_to_sheet(data);
+  const data = (opt && opt.data) || exportRows(rows), ws = window.XLSX.utils.aoa_to_sheet(data);
   ws['!cols'] = data[0].map((h, i) => ({ wch: i === 1 ? 32 : i === 2 ? 28 : Math.max(6, Math.min(18, String(h).length + 2)) }));
   ws['!freeze'] = { xSplit: 2, ySplit: 1 };
   const wb = window.XLSX.utils.book_new();
   window.XLSX.utils.book_append_sheet(wb, ws, (g && g !== '-' ? g : 'Ведомость').slice(0, 31).replace(/[\\/?*[\]:]/g, '_'));
-  window.XLSX.writeFile(wb, exportName(g, 'xlsx'));
+  window.XLSX.writeFile(wb, exportName(g, 'xlsx', opt && opt.suffix));
 }
 
 function addStudents(td, g) {
@@ -3645,7 +3731,7 @@ function helpModal() {
   md.innerHTML = '<div class="box wide"><h2>Справка</h2>' + (staff ?
     '<p><b>Группы.</b> Создайте группу на вкладке «Группы» и откройте запись по ссылке — разошлите её в чат группы. Студент вводит ФИО и почту, вводит код из письма и сразу попадает в группу.</p>' +
     '<p><b>Сроки.</b> «Сроки» → выберите группу → «Заполнить по расписанию» по дате первой пары → «Сохранить». Продление одному студенту — в ведомости или в его карточке.</p>' +
-    '<p><b>Ведомость.</b> Баллы в срок, модули вуза (М1 — недели 1–7, М2 — 8–14 и итоговая, по 30: рейтинг модуля × 0,3), доп. баллы (до 20) и итог без экзамена; выгрузка в xlsx и CSV. Карточка студента: доп. баллы, ответы, замечания к сдаче, устная проверка, перевод в другую группу, исключение.</p>' +
+    '<p><b>Ведомость.</b> Баллы в срок, модули вуза (М1 — недели 1–7, М2 — 8–14 и итоговая, по 30: рейтинг модуля × 0,3), доп. баллы (до 20) и итог без экзамена; выгрузка в xlsx и CSV. Когда баллы группы окончательные, нажмите «Закрыть группу…»: ведомость фиксируется (xlsx и CSV «Зафиксированная ведомость»), а баллы, сроки, допбаллы, устные проверки и состав группы блокируются; в AVN переносите итог из зафиксированной ведомости. Снова открыть группу может только руководитель курса, с причиной. Карточка студента: доп. баллы, ответы, замечания к сдаче, устная проверка, перевод в другую группу, исключение.</p>' +
     '<p><b>Устная проверка.</b> Вкладка подбирает, кого вызвать на паре по модулю: сходство решений, «ЛР высоко / КТ низко», случайная выборка. «Не допущен» — баллы за работу не идут в рейтинг до пересдачи.</p>' +
     '<p><b>Аналитика и журнал.</b> Активность по дням, самые трудные шаги, кто и что менял.</p>' +
     '<p><b>Перепроверка.</b> Сервер перепроверяет сдачи раз в час с 08:00 до 23:00 по Бишкеку. Если сдачи ждут дольше 2 часов, на вкладке «Группы» появится предупреждение.</p>'
