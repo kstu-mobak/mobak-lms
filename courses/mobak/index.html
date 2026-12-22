@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-aGl6KB/nGKOClQLS1kqQDkE2GflrmyQbU4O+SPhLvJg=' 'sha256-UmuMU7/j2jjelxReO1qh4V0o5j9TdmYBY6BYpPRRiwE=' https://cdnjs.cloudflare.com 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://tdyxkkylfhqpvdlbpwzs.supabase.co wss://tdyxkkylfhqpvdlbpwzs.supabase.co https://cdn.jsdelivr.net/pyodide/v0.27.7/full/; worker-src blob:; base-uri 'self'; form-action 'self'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-aGl6KB/nGKOClQLS1kqQDkE2GflrmyQbU4O+SPhLvJg=' 'sha256-UdOsn9xiq6F33Z674kh1vu3NraoTszI4qDXxo40SM04=' https://cdnjs.cloudflare.com 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://tdyxkkylfhqpvdlbpwzs.supabase.co wss://tdyxkkylfhqpvdlbpwzs.supabase.co https://cdn.jsdelivr.net/pyodide/v0.27.7/full/; worker-src blob:; base-uri 'self'; form-action 'self'; object-src 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%228%22 fill=%22%235b3df5%22/%3E%3Crect x=%227%22 y=%227%22 width=%228%22 height=%228%22 rx=%222%22 fill=%22%23ffc93c%22/%3E%3Crect x=%2217%22 y=%2217%22 width=%228%22 height=%228%22 rx=%222%22 fill=%22%23ffc93c%22/%3E%3Crect x=%2217%22 y=%227%22 width=%228%22 height=%228%22 rx=%222%22 fill=%22%23fff%22 opacity=%22.3%22/%3E%3Crect x=%227%22 y=%2217%22 width=%228%22 height=%228%22 rx=%222%22 fill=%22%23fff%22 opacity=%22.3%22/%3E%3C/svg%3E">
 <title>МОБАК — курс</title>
@@ -407,6 +407,8 @@ body.exam-on { padding-bottom: 76px; }
 .modal.excode .box { text-align: center; }
 .modal.excode .big { font: 700 min(20vw, 200px)/1 var(--mono); letter-spacing: .08em; margin: 10px 0 20px; }
 table.examtab td.hot { color: #b3261e; font-weight: 700; }
+table.grade.examtab td.help:not(:first-child) { text-align: left; white-space: nowrap; }
+table.examtab td.help > * + * { margin-left: 8px; }
 .examgate .exCode { font: 600 22px var(--mono); letter-spacing: 4px; width: 9em; }
 a.btn { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; font: inherit; font-weight: 700; color: var(--text); background: var(--panel); border: var(--bw) solid var(--line2); border-radius: var(--btn-r); padding: 8px 16px; min-height: 40px; }
 a.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
@@ -886,12 +888,26 @@ function setOutbox(a) { try { localStorage.setItem(outboxKey(), JSON.stringify(a
 async function flushOutbox() {
   if (!sb || !ME) return;
   const left = [];
+  let lost = 0, why = '', wait = 0;
   for (const row of outbox()) {
     const { error } = await sb.from('submissions').insert(row);
     if (error && isNetwork(error)) left.push(row);
+    else if (error && isClosed(error)) { left.push(row); wait++; }   // откроют группу заново — ответ уйдёт сам
+    else if (error) { lost++; why = errText(error); }
   }
   setOutbox(left);
+  if (wait) toast('Группа закрыта: ответы, сохранённые без связи (' + wait + '), не отправлены. Они останутся в этом браузере и уйдут, если преподаватель откроет группу.');
+  if (lost) toast('Сервер не принял ответы, сохранённые без связи (' + lost + '): ' + why);
 }
+
+// Группа студента закрыта (конец семестра): сервер сдачи не принимает (step_assert_open, раздел 19.8 schema.sql), поэтому сайт
+// не проверяет ответ и сразу говорит почему. Курс, свои баллы и запуск кода остаются
+let CLOSED = false;
+const isClosed = e => /^группа закрыта/.test(errText(e));
+const CLOSED_TEXT = 'Группа закрыта, ответы больше не принимаются. Если нужно досдать работу, обратитесь к преподавателю.';
+// контрольных в закрытой группе нет: снять полосу контрольной и открыть инструменты
+function markClosed() { CLOSED = true; EXAMS = []; EXAM_LIVE = false; EXAM = null; examBar(); }
+function closedBanner(m) { if (CLOSED) m.prepend(el('div', { class: 'note closednote', role: 'status' }, '<b>Группа закрыта.</b> Ответы больше не принимаются, а курс и ваши баллы можно смотреть. Если нужно досдать работу, обратитесь к преподавателю.')); }
 
 // Точки связи с сервером. Время выдачи данных и время сдачи ставит сервер (триггеры в lms/supabase/schema.sql).
 const API = {
@@ -911,9 +927,16 @@ const API = {
     const row = { step_id: step.id, kind, payload, prelim_score: prelim, prelim_hint: (hint || '').slice(0, 4000) || null };
     const { error } = await sb.from('submissions').insert(row);
     const r = rec(step.id);
+    if (!error || isNetwork(error)) keepTry(step, prelim, payload);
     if (!error) { r.pending = true; save(); refreshChrome(step); flushOutbox(); return; }
     if (isNetwork(error)) { setOutbox(outbox().concat([row])); r.pending = true; save(); refreshChrome(step); toast('Нет связи с сервером: ответ сохранён и отправится позже'); }
-    else toast('Сервер не принял ответ: ' + errText(error));
+    else {
+      toast('Сервер не принял ответ: ' + errText(error));
+      if (isClosed(error)) {   // закрыли, пока страница была открыта
+        if (!CLOSED) { markClosed(); closedBanner($('#main')); }
+        undoTry(step);
+      }
+    }
   },
 };
 
@@ -1277,12 +1300,40 @@ function setScore(s, score, extra = {}) {
   r.att = (r.att || 0) + 1; r.last = score; r.score = Math.max(r.score || 0, score); r.ts = Date.now();
   Object.assign(r, extra); save(); refreshChrome(s);
   const now = L && lessonStat(L);
-  if (now && now.n && now.done === now.n && was.done < was.n) setTimeout(() => lessonDone(L), 600);
+  if (now && now.n && now.done === now.n && was.done < was.n) setTimeout(() => { if (!CLOSED) lessonDone(L); }, 600);
 }
 function resultBox(box, score, title, text) {
   box.className = 'result ' + (score === 1 ? 'ok' : score > 0 ? 'part' : 'bad');
   box.innerHTML = '<div class="ttl">' + esc(title) + '</div>' + (text ? '<div>' + text + '</div>' : '');
   box.hidden = false;
+}
+
+// Балл и «Верно!» показываются сразу, не дожидаясь сервера. Если сервер ответ не принял, потому что группу закрыли, —
+// возвращаем шаг к состоянию до проверки: иначе студент видел бы балл, которого у преподавателя нет. Сам ответ остаётся в поле
+const BEFORE = {};
+const TRY_KEYS = ['score', 'last', 'att', 'ts', 'pending', 'solved', 'kt'];
+function rememberTry(s) {
+  const r = rec(s.id), was = {};
+  TRY_KEYS.forEach(k => { if (r[k] !== undefined) was[k] = k === 'kt' ? Object.assign({}, r.kt) : r[k]; });
+  if (BEFORE[s.id]) BEFORE[s.id].n++;   // прежняя попытка ещё в пути: возвращаться — к состоянию до неё
+  else BEFORE[s.id] = { was, n: 1 };
+}
+// ответ принят (или ждёт связи): он остаётся и тогда, когда следующую попытку, уже отправленную, сервер отклонит
+function keepTry(s, prelim, payload) {
+  const b = BEFORE[s.id];
+  if (!b) return;
+  if (--b.n < 1) { delete BEFORE[s.id]; return; }
+  b.was.score = Math.max(b.was.score || 0, prelim || 0); b.was.att = (b.was.att || 0) + 1; b.was.pending = true;
+  if (prelim === 1 && payload.code) b.was.solved = payload.code;
+}
+function undoTry(s) {
+  const b = BEFORE[s.id], r = rec(s.id);
+  if (!b) return;
+  TRY_KEYS.forEach(k => delete r[k]); Object.assign(r, b.was); save(); refreshChrome(s);
+  const card = $('#st' + s.id);   // урок могли открыть заново — ищем нынешнюю карточку шага
+  if (!card) return;
+  card.querySelectorAll('.opt').forEach(o => { o.classList.remove('sel-ok', 'sel-bad'); $('.fb', o).textContent = ''; });
+  resultBox([...card.querySelectorAll('.result')].find(x => !x.closest('details')), 0, 'Ответ не принят', CLOSED_TEXT);
 }
 
 /* ---------- отрисовка шагов ---------- */
@@ -1297,9 +1348,11 @@ function examTries(s) {
 }
 // перед проверкой ответа: false — попытки на эту задачу кончились
 function examTryStart(s) {
+  if (CLOSED) { toast(CLOSED_TEXT); return false; }
   const t = examTries(s);
   if (t && s.srv && t.n >= 1) { toast('На контрольной ответ на этот вопрос отправляется один раз — он уже отправлен'); return false; }
   if (t && t.n >= EXAM_TRIES) { toast('На контрольной — не больше ' + EXAM_TRIES + ' попыток на задачу'); return false; }
+  rememberTry(s);
   return true;
 }
 // после проверки: засчитать попытку и показать остаток под результатом
@@ -1485,15 +1538,19 @@ R.dataset = (s, root) => {
   };
   const load = async fresh => {
     if (busy) return;
+    if (fresh === true && CLOSED) return toast(CLOSED_TEXT);
     busy = true;
+    const old = fresh === true ? { set: r.set, ds: r.ds, at: r.at } : null, oldReply = inp.value;
     try {
-      if (fresh === true) { r.set = (r.set || 0) + 1; delete r.ds; delete r.at; inp.value = ''; box.hidden = true; show(); }
+      if (old) { r.set = (r.set || 0) + 1; delete r.ds; delete r.at; inp.value = ''; box.hidden = true; show(); }
       const ds = await py('ds_get', [s.src, seed()]);
       if (!r.at) { const iss = await API.issue(s, r.set || 0); r.at = iss.issued_at; }   // уже выдан (другое устройство) — второй раз не записываем
       r.ds = ds; save(); show();
     } catch (e) {
       const t = String((e && e.message) || '');
-      show(e.timeout ? 'Python не успел подготовить данные.' : /МОБАК:/.test(t) ? t.replace(/^.*МОБАК:\s*/, '') : 'Не получилось подготовить данные: ' + (t || 'нет связи'));
+      const msg = e.timeout ? 'Python не успел подготовить данные.' : /МОБАК:/.test(t) ? t.replace(/^.*МОБАК:\s*/, '') : 'Не получилось подготовить данные: ' + (t || 'нет связи');
+      if (old) { Object.assign(r, old); inp.value = oldReply; save(); toast(msg); }   // новые числа не выданы — прежние остаются
+      show(msg);
     }
     busy = false;
   };
@@ -1553,9 +1610,11 @@ R.code = (s, root) => {
   const check = el('button', { class: 'primary' }, 'Отправить');
   const budget = () => Math.max(30000, (s.ntests || 10) * (s.tl || 5) * 1000);
   check.addEventListener('click', async () => {
+    if (CLOSED) return toast(CLOSED_TEXT);
     if (await pyBlocked()) return;
     const code = ed.get();
     if (!code.trim() || code.trim() === tpl.trim()) return toast('Сначала напишите решение');
+    rememberTry(s);
     if (s.server) {   // в браузере эту задачу не проверить — только сохранить для серверной перепроверки
       r.code = code; r.att = (r.att || 0) + 1; r.pending = code; save();
       API.submit(s, 'code', { code }, null, '');
@@ -1762,6 +1821,7 @@ function home() {
   CUR = null; STEP = 0; drawSide(); paintStatus();
   const m = $('#main'); m.className = ''; m.innerHTML = '';
   ({ key: homeKey, ide: homeIde })[design()](m);
+  closedBanner(m);
   window.scrollTo(0, 0);
 }
 
@@ -1886,6 +1946,7 @@ async function lesson(l, want) {
   // с какого шага начать: из адреса (#m1l4/3), иначе с первого нерешённого задания
   const first = l.steps.find(s => isTask(s) && sc(s.id) !== 1);
   const n = want && want <= l.steps.length ? want : first ? Math.max(1, first.num - (l.steps[first.num - 2] && !isTask(l.steps[first.num - 2]) ? 1 : 0)) : 1;
+  closedBanner(m);
   showStep(want ? n : (lessonStat(l).g ? n : 1), true);
   if (steps.some(s => s.t === 'code' || s.t === 'dataset')) pyStart().catch(() => {});
 }
@@ -2038,11 +2099,11 @@ let EXAMS = null, EXAMS_AT = 0;   // идущие контрольные гру�
 let EXAM = null;                  // контрольная, в которую студент вошёл с этого устройства
 let EXAM_LIVE = false;            // у группы студента сейчас идёт контрольная — инструменты и запуск кода закрыты
 async function myExams(force) {
-  if (!sb || !ME || ME.role !== 'student') return [];
+  if (!sb || !ME || ME.role !== 'student' || CLOSED) return [];   // в закрытой группе контрольных нет
   if (!force && EXAMS && Date.now() - EXAMS_AT < 20000) return EXAMS;
   const { data, error } = await sb.rpc('my_exams').then(r => r, e => ({ error: e }));
   // контрольные только этого курса (у студента нескольких курсов — свои группы в каждом)
-  EXAMS = error ? [] : (data || []).filter(e => CAT.modules.some(M => M.sectionId === e.section_id)); EXAMS_AT = Date.now();
+  EXAMS = error || CLOSED ? [] : (data || []).filter(e => CAT.modules.some(M => M.sectionId === e.section_id)); EXAMS_AT = Date.now();
   EXAM_LIVE = EXAMS.length > 0;
   return EXAMS;
 }
@@ -2189,6 +2250,7 @@ async function examCheck(m, l, want) {
     if (!EXAM_MODE && !test) return false;
     m.className = ''; m.innerHTML = '';
     m.appendChild(el('h1', { class: 'lesson-h' }, esc(l.title)));
+    if (CLOSED) { closedBanner(m); lessonLinks(m, l); return true; }
     m.appendChild(el('section', { class: 'pblock examgate' }, '<h2>Контрольная откроется на паре</h2><p>' +
       (test ? 'Итоговый тест принимается только на контрольной. ' : '') + 'Когда преподаватель её начнёт, обновите страницу и введите код с доски. ' +
       (/КТ-\d/.test(l.title) ? 'А пока — <a href="#tools/kt/' + l.key + '">пробная ' + esc(l.title.replace(/\..*$/, '')) + '</a> с таймером и без баллов. ' : '') +
@@ -2936,16 +2998,47 @@ function extendForm(rows, uid) {
   const st = rows.filter(x => x.p).map(x => '<option value="' + x.p.user_id + '"' + (x.p.user_id === uid ? ' selected' : '') + '>' + esc(x.r.full_name) + (x.r.group_name ? ' · ' + esc(x.r.group_name) : '') + '</option>').join('');
   const mods = CAT.modules.map(M => '<option value="' + M.sectionId + '">' + esc(M.label) + '</option>').join('');
   md.innerHTML = '<div class="box"><h2>Продлить срок</h2><p class="small">Сдачи до новой даты засчитываются как сданные в срок; для КТ продление снимает ограничение окна пары.</p>' +
-    '<p>Студент <select id="exU">' + st + '</select></p><p>Модуль <select id="exM">' + mods + '</select></p><p>Новый срок <input type="datetime-local" id="exD"></p>' +
-    '<div class="result" hidden id="exRes"></div><div class="actions"><button class="primary" id="exOk">Сохранить</button><button id="exX">Закрыть</button></div></div>';
+    '<p>Студент <select id="exU">' + st + '</select></p><p>Модуль <select id="exM">' + mods + '</select></p><p class="small" id="exNow"></p><p>Новый срок <input type="datetime-local" id="exD"></p>' +
+    '<div class="result" hidden id="exRes"></div><div class="actions"><button class="primary" id="exOk">Сохранить</button><button id="exDel" hidden>Убрать продление</button><button id="exX">Закрыть</button></div></div>';
   document.body.appendChild(md);
   $('#exX', md).onclick = () => md.remove();
+  const say = (ok, text) => { const res = $('#exRes', md); res.hidden = false; res.className = 'result ' + (ok ? 'ok' : 'bad'); res.textContent = text; };
+  const picked = () => ({ user_id: $('#exU', md).value, section_id: +$('#exM', md).value });
+  // продление заменяет срок студента, поэтому сначала показываем действующий: cur === null — ещё не знаем, не сохраняем
+  let cur = null, seq = 0;
+  const load = async () => {
+    const n = ++seq, p = picked(), now = $('#exNow', md);
+    cur = null; $('#exDel', md).hidden = true;
+    if (!p.user_id) { now.textContent = 'Нет студентов, вошедших на сайт.'; return; }
+    now.textContent = 'Загрузка…';
+    const { data, error } = await sb.from('v_deadlines').select('*').eq('user_id', p.user_id).eq('section_id', p.section_id).maybeSingle();
+    if (n !== seq) return;   // пока ждали, выбрали другого студента или модуль
+    if (error) { now.textContent = 'Не удалось узнать текущий срок: ' + errText(error); return; }
+    cur = data || {};
+    now.textContent = (cur.base_due_at ? 'Срок группы: ' + fmtDate(cur.base_due_at) : 'Срока для группы нет') + (cur.extended ? '. Сейчас продлено до ' + fmtDate(cur.due_at) : '') + '.';
+    $('#exDel', md).hidden = !cur.extended;
+  };
+  $('#exU', md).onchange = $('#exM', md).onchange = () => { $('#exRes', md).hidden = true; load(); };
+  load();
   $('#exOk', md).onclick = async () => {
-    const d = $('#exD', md).value, res = $('#exRes', md); res.hidden = false;
-    if (!d) { res.className = 'result bad'; res.textContent = 'Укажите дату'; return; }
-    const { error } = await sb.from('extensions').upsert({ user_id: $('#exU', md).value, section_id: +$('#exM', md).value, due_at: new Date(d).toISOString() }, { onConflict: 'user_id,section_id' });
-    res.className = 'result ' + (error ? 'bad' : 'ok'); res.textContent = error ? errText(error) : 'Срок продлён.';
-    TD = null;
+    const d = $('#exD', md).value;
+    if (!d) return say(false, 'Укажите дату');
+    if (!cur) return say(false, 'Текущий срок ещё не загружен — подождите или откройте окно заново.');
+    const t = Date.parse(d), base = cur.base_due_at ? Math.floor(Date.parse(cur.base_due_at) / 6e4) * 6e4 : 0;   // поле даты — с точностью до минуты
+    if (t <= Date.now()) return say(false, 'Эта дата уже прошла. Выберите дату в будущем.');
+    if (t < base) return say(false, 'Это раньше срока группы (' + fmtDate(cur.base_due_at) + '): такое «продление» отняло бы баллы. Выберите дату позже.');
+    if (!base && !cur.extended && !confirm('У группы нет срока по этому модулю. После сохранения у студента появится срок: сдачи позже него не засчитаются в срок. Сохранить?')) return;
+    if (cur.extended && t < Date.parse(cur.due_at) && !confirm('Срок уже продлён до ' + fmtDate(cur.due_at) + '. Новая дата раньше. Заменить?')) return;
+    const { error } = await sb.from('extensions').upsert(Object.assign(picked(), { due_at: new Date(t).toISOString() }), { onConflict: 'user_id,section_id' });
+    if (error) return say(false, errText(error));
+    TD = null; say(true, 'Срок продлён.'); load();
+  };
+  $('#exDel', md).onclick = async () => {
+    const p = picked();
+    if (!cur || !confirm('Убрать продление? ' + (cur.base_due_at ? 'Срок снова будет как у группы — ' + fmtDate(cur.base_due_at) + ': сдачи после него не засчитаются в срок.' : 'Срока не будет.'))) return;
+    const { error } = await sb.from('extensions').delete().eq('user_id', p.user_id).eq('section_id', p.section_id);
+    if (error) return say(false, errText(error));
+    TD = null; say(true, 'Продление убрано.'); load();
   };
 }
 
@@ -3123,6 +3216,7 @@ async function examPage(m, td) {
   if (error) { box.innerHTML = '<div class="result bad">' + esc(errText(error)) + '</div>'; return; }
   const now = Date.now(), live = exams.find(e => !e.closed_at && Date.parse(e.ends_at) > now);
   if (live) examLive(box, td, g, live);
+  else if (grp.closed_at) box.appendChild(el('div', { class: 'result' }, 'Группа закрыта: новую контрольную открыть нельзя.'));
   else if (isTeacher()) examForm(box, g);
   else box.appendChild(el('div', { class: 'result' }, 'Сейчас контрольной нет. Открывает её преподаватель группы.'));
   const past = exams.filter(e => e !== live);
@@ -3200,12 +3294,12 @@ function readyBlock(m, td, g) {
   d.addEventListener('toggle', () => { if (d.open && !body.childNodes.length) draw(); });
 }
 function examForm(box, g) {
-  const mods = ctrlModules(), day = Date.now() - DAY;
-  // по умолчанию — модуль с ближайшей парой (сегодня или позже), иначе последний
-  const pairAt = M => { const d = (TD && (TD.gd.find(x => x.group_name === g && x.section_id === M.sectionId) || TD.deadlines.find(x => x.section_id === M.sectionId))) || {}; return d.class_start ? Date.parse(d.class_start) : null; };
-  const next = mods.filter(M => pairAt(M) !== null && pairAt(M) >= day).sort((a, b) => pairAt(a) - pairAt(b))[0] || mods[mods.length - 1];
+  const mods = ctrlModules(), today = new Date().toDateString();
+  // открытую контрольную не удалить, поэтому не угадываем: сам выбран только модуль с сегодняшней парой
+  const pairAt = M => { const d = (TD && (TD.gd.find(x => x.group_name === g && x.section_id === M.sectionId) || TD.deadlines.find(x => x.section_id === M.sectionId))) || {}; return d.class_start || null; };
+  const todays = mods.find(M => pairAt(M) && new Date(pairAt(M)).toDateString() === today);
   const f = el('section', { class: 'pblock' }, '<h2>Начать контрольную</h2>' +
-    '<div class="filters"><label>Модуль <select class="exM">' + mods.map(M => '<option value="' + M.sectionId + '"' + (M === next ? ' selected' : '') + '>' + esc(modName(M.sectionId)) + '</option>').join('') + '</select></label>' +
+    '<div class="filters"><label>Модуль <select class="exM"><option value="">— выберите —</option>' + mods.map(M => '<option value="' + M.sectionId + '"' + (M === todays ? ' selected' : '') + '>' + esc(modName(M.sectionId)) + '</option>').join('') + '</select></label>' +
     '<label>Длительность, мин <input type="number" class="exT" min="5" max="600" value="90"></label></div>' +
     '<div class="filters"><label class="chk"><input type="checkbox" class="exNet"> только из сети аудитории</label><label>Сети <input type="text" class="exNets" placeholder="203.0.113.7 или 10.5.0.0/16" size="28"></label></div>' +
     '<div class="filters"><label class="chk"><input type="checkbox" class="exSeb" checked> только в Safe Exam Browser</label><label>Config Key <input type="text" class="exKey" placeholder="необязательно" size="28"></label></div>' +
@@ -3218,9 +3312,13 @@ function examForm(box, g) {
   });
   $('.exNets', f).after(ipBtn);
   f.appendChild(pbtn('Начать контрольную', async () => {
+    const section = +$('.exM', f).value, minutes = +$('.exT', f).value || 90;
+    if (!section) return toast('Выберите, какую контрольную открыть');
     const nets = $('.exNet', f).checked ? $('.exNets', f).value.split(/[\s,;]+/).filter(Boolean) : [];
     if ($('.exNet', f).checked && !nets.length) return toast('Укажите сеть аудитории или нажмите «Мой адрес»');
-    const { error } = await sb.rpc('exam_open', { p_group: g, p_section: +$('.exM', f).value, p_minutes: +$('.exT', f).value || 90,
+    if (!confirm('Открыть «' + modName(section) + '» группе ' + g + ' на ' + minutes + ' ' + plural(minutes, 'минуту', 'минуты', 'минут') + '?\n\n' +
+      'Удалить открытую контрольную нельзя: после неё сдачи КТ и итогового теста этого модуля принимаются только во время контрольной.')) return;
+    const { error } = await sb.rpc('exam_open', { p_group: g, p_section: section, p_minutes: minutes,
       p_require_seb: $('.exSeb', f).checked, p_networks: nets, p_seb_key: $('.exKey', f).value.trim() || null }).then(r => r, e => ({ error: e }));
     if (error) return toast(errText(error));
     teacher('exam');
@@ -3292,20 +3390,20 @@ function examLive(box, td, g, ex) {
       '. Баллы: проверенные сервером, а где проверки ещё не было — по данным браузера студента (≈). Сервер перепроверяет сдачи раз в полчаса; ' +
       'ответы на вопросы с выбором и числом браузер не оценивает — до проверки они в баллах не видны.';
     const t = el('table', { class: 'grade examtab' });
-    t.innerHTML = '<tr><th>Студент</th><th>Статус</th><th>Вход</th><th title="Уходил со страницы или из окна браузера">Уходы</th><th title="Выходил из полноэкранного режима">Экран</th><th title="Заблокированные вставки длинного текста извне / короткие вставки">Вставки</th><th>Шагов</th><th>Баллы</th><th></th></tr>' +
+    t.innerHTML = '<tr><th>Студент</th><th>Статус</th>' + (isTeacher() ? '<th>Помощь</th>' : '') + '<th>Вход</th><th title="Уходил со страницы или из окна браузера">Уходы</th><th title="Выходил из полноэкранного режима">Экран</th><th title="Заблокированные вставки длинного текста извне / короткие вставки">Вставки</th><th>Шагов</th><th>Баллы</th></tr>' +
       rows.map(r => {
         const st = !r.x.p ? '<span class="badge">не входил на сайт</span>' : !r.a ? '<span class="badge">не вошёл</span>' : r.a.status === 'finished' ? '<span class="badge full">завершил</span>' : '<span class="badge part">пишет</span>';
         const warn = (r.other ? ' <span class="badge late" title="Пытался войти с другого устройства">другое устройство ×' + r.other + '</span>' : '') +
           (ex.require_seb && r.x.p && (ex.seb_exempt || []).includes(r.x.p.user_id) ? ' <span class="badge late" title="В этой контрольной пишет без Safe Exam Browser">без SEB</span>' : '') +
           (r.mism ? ' <span class="badge late mism" title="Браузер студента показал больше баллов, чем насчитала проверка на сервере. Так выглядит подмена балла в обход сайта — посмотрите сдачи">расхождение ×' + r.mism + '</span>' : '');
-        return '<tr data-u="' + esc((r.x.p && r.x.p.user_id) || '') + '"><td>' + esc(r.x.r.full_name) + '</td><td>' + st + warn + '</td><td class="small">' + (r.a ? hhmm(r.a.started_at) + (r.a.seb ? ' · SEB' : '') + (r.a.ip ? ' · ' + esc(r.a.ip) : '') : '') + '</td>' +
+        return '<tr data-u="' + esc((r.x.p && r.x.p.user_id) || '') + '"><td>' + esc(r.x.r.full_name) + '</td><td>' + st + warn + '</td>' + (isTeacher() ? '<td class="help"></td>' : '') + '<td class="small">' + (r.a ? hhmm(r.a.started_at) + (r.a.seb ? ' · SEB' : '') + (r.a.ip ? ' · ' + esc(r.a.ip) : '') : '') + '</td>' +
           '<td' + (r.awaySec > 60 ? ' class="hot"' : '') + '>' + (r.away ? r.away + ' · ' + Math.round(r.awaySec / 60 * 10) / 10 + ' мин' : '') + '</td><td>' + (r.fsExit || '') + '</td><td' + (r.blocked ? ' class="hot"' : '') + '>' + (r.blocked || r.pastes ? r.blocked + ' / ' + r.pastes : '') + '</td>' +
           '<td>' + (r.solved ? r.solved + ' из ' + steps.length : '') + '</td><td' + (r.pending ? ' title="Не проверено сервером сдач: ' + r.pending + '. Их баллы — по данным браузера студента"' : '') + '>' +
-          (r.solved ? (r.pending ? '≈ ' : '') + fmt(r.pts) + ' из ' + maxPts + (r.pending ? '' : ' <span class="small">проверено</span>') : '') + '</td><td></td></tr>';
+          (r.solved ? (r.pending ? '≈ ' : '') + fmt(r.pts) + ' из ' + maxPts + (r.pending ? '' : ' <span class="small">проверено</span>') : '') + '</td></tr>';
       }).join('');
     if (isTeacher()) t.querySelectorAll('tr[data-u]').forEach(tr => {
       const r = rows.find(z => z.x.p && z.x.p.user_id === tr.dataset.u); if (!r) return;
-      const cell = tr.lastElementChild, uid = r.x.p.user_id;
+      const cell = $('td.help', tr), uid = r.x.p.user_id;
       // Linux, Chromebook: SEB для них нет — разрешить этому студенту войти без SEB (только в этой контрольной)
       if (ex.require_seb && !(r.a && r.a.status === 'finished')) cell.appendChild((ex.seb_exempt || []).includes(uid)
         ? linkBtn('Только SEB', () => manage('seb_require')({ p_user: uid }))
@@ -3576,6 +3674,7 @@ async function cabinet() {
   m.innerHTML = '';
   m.appendChild(el('h1', { class: 'lesson-h' }, 'Мой кабинет'));
   m.appendChild(el('p', { class: 'small' }, esc(ME.full_name || '') + ' · ' + esc(ME.email) + (group ? ' · группа ' + esc(group) : '')));
+  closedBanner(m);
   m.appendChild(el('div', { class: 'tiles' },
     '<div class="tile"><b>' + fmt(total) + '</b><span>из ' + CAT.total + ' баллов в срок</span></div>' +
     uni.mods.map(u => '<div class="tile"><b>' + fmt(u.points) + '</b><span>' + esc(u.U.name.toLowerCase()) + ', из ' + u.U.max + ' (' + uniWeeks(u.U) + ')</span></div>').join('') +
@@ -4606,6 +4705,8 @@ $('#moreBtn').onclick = menu;
   if (!mine && prof.role !== 'admin') return notEnrolled(session.user, joinNote);
   prof.role = prof.role === 'admin' ? 'admin' : mine.role;
   ME = prof;
+  // не ответил или старая база — считаем группу открытой: решает всё равно сервер
+  const closedP = ME.role === 'student' && mine.group_name ? sb.rpc('group_closed', { p_group: mine.group_name }).then(r => !r.error && r.data === true, () => false) : false;
   loadLocal(courseKey(ME.user_id));
   try { await loadPrefs(); } catch (e) {}
   examResume().catch(() => {});
@@ -4616,6 +4717,7 @@ $('#moreBtn').onclick = menu;
     : el('button', { on: { click: () => { location.hash = 'me'; } } }, 'Мой кабинет');
   $('#reportBtn').after(hb);
   try { await flushOutbox(); await pullProgress(); } catch (e) { toast('Прогресс с сервера не загрузился: ' + errText(e)); }
+  if (await closedP) markClosed();
   save();
   window.addEventListener('hashchange', route);
   refreshChrome(); route();
