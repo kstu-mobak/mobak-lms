@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-aGl6KB/nGKOClQLS1kqQDkE2GflrmyQbU4O+SPhLvJg=' 'sha256-UdOsn9xiq6F33Z674kh1vu3NraoTszI4qDXxo40SM04=' https://cdnjs.cloudflare.com 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://tdyxkkylfhqpvdlbpwzs.supabase.co wss://tdyxkkylfhqpvdlbpwzs.supabase.co https://cdn.jsdelivr.net/pyodide/v0.27.7/full/; worker-src blob:; base-uri 'self'; form-action 'self'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-aGl6KB/nGKOClQLS1kqQDkE2GflrmyQbU4O+SPhLvJg=' 'sha256-XTa/QmGJtvioxcaxQX1t3S9V15oobf58u4zevTmkiio=' https://cdnjs.cloudflare.com 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://tdyxkkylfhqpvdlbpwzs.supabase.co wss://tdyxkkylfhqpvdlbpwzs.supabase.co https://cdn.jsdelivr.net/pyodide/v0.27.7/full/; worker-src blob:; base-uri 'self'; form-action 'self'; object-src 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%228%22 fill=%22%235b3df5%22/%3E%3Crect x=%227%22 y=%227%22 width=%228%22 height=%228%22 rx=%222%22 fill=%22%23ffc93c%22/%3E%3Crect x=%2217%22 y=%2217%22 width=%228%22 height=%228%22 rx=%222%22 fill=%22%23ffc93c%22/%3E%3Crect x=%2217%22 y=%227%22 width=%228%22 height=%228%22 rx=%222%22 fill=%22%23fff%22 opacity=%22.3%22/%3E%3Crect x=%227%22 y=%2217%22 width=%228%22 height=%228%22 rx=%222%22 fill=%22%23fff%22 opacity=%22.3%22/%3E%3C/svg%3E">
 <title>МОБАК — курс</title>
@@ -881,21 +881,51 @@ function errText(e) {
 }
 const isNetwork = e => /Failed to fetch|NetworkError|Load failed|fetch/i.test((e && e.message) || '') && !(e && e.code);
 
-// очередь сдач, которые не ушли из-за сети: отправляются при следующем запуске и после каждой сдачи
+// очередь сдач, которые не ушли: отправляются при запуске, после каждой сдачи, когда вернулась связь и раз в минуту
 const outboxKey = () => KEYU + '-outbox';
 function outbox() { try { return JSON.parse(localStorage.getItem(outboxKey()) || '[]'); } catch (e) { return []; } }
 function setOutbox(a) { try { localStorage.setItem(outboxKey(), JSON.stringify(a)); } catch (e) {} }
-async function flushOutbox() {
-  if (!sb || !ME) return;
-  const left = [];
-  let lost = 0, why = '', wait = 0;
-  for (const row of outbox()) {
-    const { error } = await sb.from('submissions').insert(row);
-    if (error && isNetwork(error)) left.push(row);
-    else if (error && isClosed(error)) { left.push(row); wait++; }   // откроют группу заново — ответ уйдёт сам
-    else if (error) { lost++; why = errText(error); }
+// одна отправка за раз: иначе две сдачи подряд отправили бы каждый сохранённый ответ дважды
+let flushing = null;
+function flushOutbox() { return flushing = flushing || drainOutbox().finally(() => { flushing = null; }); }
+// id ответа придумывает браузер: если запись прошла, а ответ сервера потерялся, или очередь шлют две вкладки,
+// повтор с тем же id сервер отклонит, и второй сдачи (а на контрольной — лишней попытки) не будет
+function newId() {
+  if (crypto.randomUUID) return crypto.randomUUID();
+  const b = crypto.getRandomValues(new Uint8Array(16)); b[6] = b[6] & 15 | 64; b[8] = b[8] & 63 | 128;
+  return [...b].map((x, i) => ([4, 6, 8, 10].includes(i) ? '-' : '') + x.toString(16).padStart(2, '0')).join('');
+}
+// Окончательный отказ: правило платформы («МОБАК: …») или негодные данные. Всё прочее (истёк вход, частота, таймаут,
+// сбой сервера) временно: ответ остаётся в очереди
+const isRefusal = e => { const k = String((e && e.code) || ''); return k === 'P0001' || /^2[23]/.test(k) || (k === '42501' && /^МОБАК:/.test(e.message || '')); };
+// отправить ответ; null — он на сервере, в том числе с прошлого раза
+async function sendRow(row) {
+  const { error } = await sb.from('submissions').insert(row);
+  if (!error || error.code === '23505') return null;
+  if (isRefusal(error)) {   // лимит попыток контрольной проверяется раньше повтора id
+    const { data } = await sb.from('submissions').select('id').eq('id', row.id);
+    if (data && data.length) return null;
   }
-  setOutbox(left);
+  return error;
+}
+// из очереди убирается ровно отправленный ответ: пока идёт отправка, студент мог сохранить в неё ещё один
+function dropFromOutbox(row) { setOutbox(outbox().filter(x => x.id !== row.id)); }
+let retryAt = 0;
+function retryLater() { clearTimeout(retryAt); retryAt = setTimeout(flushOutbox, 60000); }
+window.addEventListener('online', () => flushOutbox());
+async function drainOutbox() {
+  if (!sb || !ME) return;
+  let lost = 0, why = '', wait = 0, later = false;
+  const rows = outbox();
+  if (rows.some(r => !r.id)) { rows.forEach(r => { r.id = r.id || newId(); }); setOutbox(rows); }   // сохранены прежней версией сайта
+  for (const row of rows) {
+    const error = await sendRow(row);
+    if (error && isClosed(error)) { wait++; continue; }   // откроют группу заново — ответ уйдёт сам
+    if (error && !isRefusal(error)) { later = true; continue; }
+    if (error) { lost++; why = errText(error); }
+    dropFromOutbox(row);
+  }
+  if (later) retryLater();
   if (wait) toast('Группа закрыта: ответы, сохранённые без связи (' + wait + '), не отправлены. Они останутся в этом браузере и уйдут, если преподаватель откроет группу.');
   if (lost) toast('Сервер не принял ответы, сохранённые без связи (' + lost + '): ' + why);
 }
@@ -924,12 +954,15 @@ const API = {
   },
   async submit(step, kind, payload, prelim, hint) {
     if (!sb || !ME) return;
-    const row = { step_id: step.id, kind, payload, prelim_score: prelim, prelim_hint: (hint || '').slice(0, 4000) || null };
-    const { error } = await sb.from('submissions').insert(row);
+    const row = { id: newId(), step_id: step.id, kind, payload, prelim_score: prelim, prelim_hint: (hint || '').slice(0, 4000) || null };
+    const error = await sendRow(row), later = error && !isClosed(error) && !isRefusal(error);
     const r = rec(step.id);
-    if (!error || isNetwork(error)) keepTry(step, prelim, payload);
+    if (!error || later) keepTry(step, prelim, payload);
     if (!error) { r.pending = true; save(); refreshChrome(step); flushOutbox(); return; }
-    if (isNetwork(error)) { setOutbox(outbox().concat([row])); r.pending = true; save(); refreshChrome(step); toast('Нет связи с сервером: ответ сохранён и отправится позже'); }
+    if (later) {
+      setOutbox(outbox().concat([row])); r.pending = true; save(); refreshChrome(step); retryLater();
+      toast(isNetwork(error) ? 'Нет связи с сервером: ответ сохранён и отправится позже' : 'Ответ сохранён в этом браузере и отправится позже: сервер сейчас его не принял');
+    }
     else {
       toast('Сервер не принял ответ: ' + errText(error));
       if (isClosed(error)) {   // закрыли, пока страница была открыта
@@ -2986,10 +3019,33 @@ function addStudents(td, g) {
       const { error } = await sb.from('groups').upsert(fresh.map(x => ({ group_name: x, course: COURSE })), { onConflict: 'group_name', ignoreDuplicates: true });
       if (error) { res.className = 'result bad'; res.textContent = 'Не удалось создать группы: ' + errText(error); return; }
     }
-    const { error } = await sb.from('roster').upsert(rows, { onConflict: 'email,course' });
+    // v18: чужих людей (студент другого преподавателя, сотрудник) база не впишет и отклонит весь список. Поэтому такие
+    // строки идут отдельно: своему студенту меняется только группа, исключённого база вернёт, про остальных говорим, что делать
+    let alien = [];
+    if (!isAdmin()) {
+      const r = await sb.rpc('roster_foreign', { p_emails: rows.map(x => x.email) });
+      if (r.error) { res.className = 'result bad'; res.textContent = errText(r.error); return; }
+      alien = r.data || [];
+    }
+    const add = rows.filter(r => !alien.includes(r.email)), skipped = [], kept = [];
+    let error = null, n = add.length;
+    if (add.length) ({ error } = await sb.from('roster').upsert(add, { onConflict: 'email,course' }));
+    const own = new Map(myGroups(td).flatMap(x => td.roster.filter(r => r.role === 'student' && r.group_name === x.group_name && (r.course || 'mobak') === COURSE)).map(r => [r.email, r]));
+    for (const row of rows.filter(r => alien.includes(r.email))) {
+      if (error) break;
+      const was = own.get(row.email);
+      const r = was ? await sb.from('roster').update({ group_name: row.group_name }).eq('email', row.email).eq('course', COURSE) : await sb.from('roster').insert(row);
+      if (!r.error) { n++; if (!was || was.full_name !== row.full_name) kept.push(row.email); }
+      else if (['42501', '23505'].includes(r.error.code)) skipped.push(row.email);
+      else error = r.error;
+    }
+    if (n) { TD = null; changed = true; }
     if (error) { res.className = 'result bad'; res.textContent = errText(error); return; }
-    res.className = 'result ok'; res.textContent = 'Добавлено: ' + rows.length + (fresh.length ? ', новые группы: ' + fresh.join(', ') : '') + '. Теперь они могут войти по своей почте.';
-    TD = null; changed = true;
+    const notes = [];
+    if (kept.length) notes.push('ФИО оставлено как есть, потому что студент учится и у другого преподавателя: ' + kept.join(', ') + '.');
+    if (skipped.length) notes.push('Не добавлены, потому что уже есть в списках другого преподавателя: ' + skipped.join(', ') + '. Пришлите им ссылку для записи с карточки группы.');
+    if (n) notes.unshift('Добавлено: ' + n + (fresh.length ? ', новые группы: ' + fresh.join(', ') : '') + '. Теперь они могут войти по своей почте.');
+    res.className = 'result ' + (n ? 'ok' : 'bad'); res.textContent = notes.join('\n');
   };
 }
 
