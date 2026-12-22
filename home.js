@@ -4,19 +4,12 @@ KP.ready(async () => {
   const { $, el, esc, sb } = KP;
   KP.header('catalog'); KP.footer();
   const m = $('#main');
-  const [cat, s] = await Promise.all([KP.catalog(), KP.info()]);
+  const s = await KP.info();   // сеанс из памяти браузера — без запроса к серверу
   // запись по ссылке, начатая до входа (код в браузере): после входа её заканчивает сам курс
   try {
     const j = JSON.parse(localStorage.getItem('mobak-lms-v1-join') || 'null');
     if (s.user && !s.needMfa && j && j.code && Date.now() - j.at < 2 * 864e5) { location.replace('courses/mobak/'); return; }
   } catch (e) {}
-  let mine = [], mineErr = null, prog = {};
-  try { mine = await KP.myCourses(); } catch (e) { mineErr = e; }
-  if (sb && s.user && !s.needMfa && mine.some(x => x.status === 'enrolled')) {
-    const { data } = await sb.rpc('my_progress');
-    (data || []).forEach(x => { prog[x.course] = x; });
-  }
-  const bySlug = Object.fromEntries(cat.courses.map(c => [c.slug, c]));
   m.innerHTML = '';
 
   // ---------- приветствие ----------
@@ -51,6 +44,18 @@ KP.ready(async () => {
     });
   }
   if (s.needMfa) m.appendChild(el('div', { class: 'note warn', role: 'alert' }, 'Подтвердите вход кодом из приложения-аутентификатора — без этого курсы закрыты. <a href="' + esc(KP.loginUrl({ mfa: '1' })) + '">Подтвердить</a>'));
+
+  // приветствие уже на экране; каталог, мои курсы и прогресс — тремя запросами одновременно, а не по очереди
+  const wait = el('div', { class: 'loading', style: 'min-height:100vh' }, 'Загрузка…');
+  m.appendChild(wait);
+  const signed = !!(sb && s.user && !s.needMfa);
+  let mine = [], mineErr = null, prog = {};
+  const [cat, my, pr] = await Promise.all([KP.catalog(),
+    KP.myCourses().catch(e => { mineErr = e; return []; }),
+    signed ? sb.rpc('my_progress') : { data: [] }]).finally(() => wait.remove());
+  mine = my;
+  (pr.data || []).forEach(x => { prog[x.course] = x; });
+  const bySlug = Object.fromEntries(cat.courses.map(c => [c.slug, c]));
 
   // ---------- мои курсы ----------
   if (s.user && !s.needMfa) {

@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-aGl6KB/nGKOClQLS1kqQDkE2GflrmyQbU4O+SPhLvJg=' 'sha256-XTa/QmGJtvioxcaxQX1t3S9V15oobf58u4zevTmkiio=' https://cdnjs.cloudflare.com 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://tdyxkkylfhqpvdlbpwzs.supabase.co wss://tdyxkkylfhqpvdlbpwzs.supabase.co https://cdn.jsdelivr.net/pyodide/v0.27.7/full/; worker-src blob:; base-uri 'self'; form-action 'self'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-aGl6KB/nGKOClQLS1kqQDkE2GflrmyQbU4O+SPhLvJg=' 'sha256-QZpF5TN7PO7W+pFaENd+HDja0f/e0pM88dFwj+UjnMg=' https://cdnjs.cloudflare.com 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://tdyxkkylfhqpvdlbpwzs.supabase.co wss://tdyxkkylfhqpvdlbpwzs.supabase.co https://cdn.jsdelivr.net/pyodide/v0.27.7/full/; worker-src blob:; base-uri 'self'; form-action 'self'; object-src 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%228%22 fill=%22%235b3df5%22/%3E%3Crect x=%227%22 y=%227%22 width=%228%22 height=%228%22 rx=%222%22 fill=%22%23ffc93c%22/%3E%3Crect x=%2217%22 y=%2217%22 width=%228%22 height=%228%22 rx=%222%22 fill=%22%23ffc93c%22/%3E%3Crect x=%2217%22 y=%227%22 width=%228%22 height=%228%22 rx=%222%22 fill=%22%23fff%22 opacity=%22.3%22/%3E%3Crect x=%227%22 y=%2217%22 width=%228%22 height=%228%22 rx=%222%22 fill=%22%23fff%22 opacity=%22.3%22/%3E%3C/svg%3E">
 <title>МОБАК — курс</title>
@@ -297,6 +297,9 @@ details.run textarea { width: 100%; min-height: 70px; margin-top: 8px; font-fami
 .toast { position: fixed; bottom: calc(22px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); background: var(--text); color: var(--bg); padding: 10px 18px; border-radius: 10px; z-index: 60; font-size: 14.5px; box-shadow: var(--shadow-lg); max-width: calc(100vw - 32px);
   animation: toast-in .28s var(--ease), toast-out .3s ease-in 3.2s forwards; }
 :root[data-design="ide"] .toast { bottom: calc(40px + env(safe-area-inset-bottom)); }   /* над строкой состояния */
+#say { position: fixed; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); pointer-events: none; }   /* только для экранного диктора */
+/* на телефоне внизу — кнопка «Отправить» и результат: сообщения показываем вверху, под шапкой */
+@media (max-width: 600px) { :root[data-design] .toast { top: calc(var(--top-h) + 8px); bottom: auto; width: max-content; } }
 @keyframes fade-in { from { opacity: 0; } }
 @keyframes modal-in { from { opacity: 0; transform: translateY(14px) scale(.98); } }
 @keyframes pop-in { from { opacity: 0; transform: translateY(-4px) scale(.97); } }
@@ -328,6 +331,17 @@ details.run textarea { width: 100%; min-height: 70px; margin-top: 8px; font-fami
 @media (max-width: 600px) { .pick { grid-template-columns: 1fr; } .pick .sw { height: 30px; } .pals { grid-template-columns: repeat(3, minmax(0, 1fr)); } .thseg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; } .thseg button { min-width: 0; } }
 
 /* общие блоки главной */
+/* ближайшие сроки на главной курса */
+.due { background: var(--panel); border: var(--bw) solid var(--line); border-radius: var(--r); padding: 12px 18px; margin: 0 0 16px; }
+.due h2 { margin: 0 0 4px; font-size: 15px; color: var(--muted); }
+.due a { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; padding: 8px 0; color: var(--text); text-decoration: none; }
+.due a + a { border-top: 1px solid var(--line); }
+.due a:hover b { text-decoration: underline; }
+.due .left { font-weight: 700; }
+.due .soon .left { color: var(--warn); }
+.due .n { color: var(--muted); margin-left: auto; }
+:root[data-design="ide"] .due { margin-top: 18px; }
+@media (max-width: 600px) { .due .n { margin-left: 0; } .due a:nth-of-type(3) { display: none; } }
 .hero { background: var(--panel); border: var(--bw) solid var(--line); border-radius: var(--r); padding: 26px 28px; }
 .hero h1 { margin: 0 0 10px; font: 700 clamp(26px, 3.4vw, 36px)/1.2 var(--display); }
 .hero p { margin: 6px 0; color: var(--muted); }
@@ -400,6 +414,8 @@ body.exam-on { padding-bottom: 76px; }
   .exambar button { min-height: 34px; }
   body.exam-on { padding-bottom: 60px; }
 }
+/* прилипшие к низу кнопки — над полосой контрольной, а не под ней (--bar-h — место от низа экрана, ставит barHeight) */
+:root[data-design] body.exam-on .step > .actions, :root[data-design] body.exam-on .step[data-t="text"] .stepnav { bottom: var(--bar-h, 0px); }
 .exambar button { background: rgba(255,255,255,.16); color: #fff; border: 1px solid rgba(255,255,255,.45); padding: 4px 10px; font-size: 13px; }
 .exlive { display: flex; flex-wrap: wrap; gap: 18px; align-items: center; }
 .excodebox { display: flex; flex-direction: column; padding: 10px 18px; border: 2px solid var(--accent); border-radius: var(--r-sm); }
@@ -815,6 +831,7 @@ kbd { font: 12px var(--mono); border: 1px solid var(--line); border-bottom-width
 </header>
 <div class="layout">
   <nav class="side" id="side"></nav>
+  <div id="say" role="status"></div>
   <main id="main"><div class="loading">Загрузка курса…</div></main>
 </div>
 <div class="scrim" id="scrim"></div>
@@ -995,10 +1012,9 @@ async function pullProgress() {
     allRows(() => me(sb.from('submissions').select('id, step_id, kind, payload, prelim_score, created_at')).order('created_at').order('id')),
     allRows(() => me(sb.from('datasets_issued').select('step_id, set_no, issued_at')).order('id'))]);
   for (const x of [subs, iss]) if (x.error) throw x.error;
-  const ver = {};
-  for (let i = 0; i < subs.data.length; i += 150) {
-    const part = subs.data.slice(i, i + 150).map(x => x.id);
-    const r = await sb.from('scores').select('submission_id, score').in('submission_id', part);
+  const ver = {}, parts = [];
+  for (let i = 0; i < subs.data.length; i += 150) parts.push(sb.from('scores').select('submission_id, score').in('submission_id', subs.data.slice(i, i + 150).map(x => x.id)));
+  for (const r of await Promise.all(parts)) {   // части — одновременно: на мобильной сети каждый лишний оборот заметен
     if (r.error) throw r.error;
     (r.data || []).forEach(x => { ver[x.submission_id] = x.score; });
   }
@@ -1340,6 +1356,23 @@ function resultBox(box, score, title, text) {
   box.innerHTML = '<div class="ttl">' + esc(title) + '</div>' + (text ? '<div>' + text + '</div>' : '');
   box.hidden = false;
 }
+// После проверки результат должен быть на экране целиком: не за нижним краем телефона, не под кнопкой «Отправить» и не под
+// полосой контрольной. Прокрутка — в конце, когда весь текст уже вставлен
+function showVerdict(box, s) {
+  if (box.offsetParent === null) return;   // проверка закончилась, когда студент уже ушёл с этого шага, — не мешать
+  $('#say').textContent = '';
+  if (SERVER && s && s.cost && box.classList.contains('ok')) box.appendChild(el('div', { class: 'small' }, 'Балл подтвердится при ближайшей проверке на сервере.'));
+  const a = document.activeElement;
+  if (a && a.matches('input, textarea') && matchMedia('(pointer: coarse)').matches) a.blur();   // клавиатура телефона закрывает половину экрана
+  setTimeout(() => {
+    $('#say').textContent = box.innerText;   // для экранного диктора: он читает только то, что меняется в уже готовой области
+    const taken = (sel, side) => Math.max(0, ...[...document.querySelectorAll(sel)].map(e => { const c = getComputedStyle(e);
+      return c.display !== 'none' && /sticky|fixed/.test(c.position) ? (parseFloat(c[side]) || 0) + e.offsetHeight : 0; }));
+    box.style.scrollMarginTop = taken('.top, .stepbar, .step.cur > .seg', 'top') + 8 + 'px';
+    box.style.scrollMarginBottom = taken('.step.cur > .actions, .exambar, .status', 'bottom') + 8 + 'px';
+    box.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  });
+}
 
 // Балл и «Верно!» показываются сразу, не дожидаясь сервера. Если сервер ответ не принял, потому что группу закрыли, —
 // возвращаем шаг к состоянию до проверки: иначе студент видел бы балл, которого у преподавателя нет. Сам ответ остаётся в поле
@@ -1366,7 +1399,8 @@ function undoTry(s) {
   const card = $('#st' + s.id);   // урок могли открыть заново — ищем нынешнюю карточку шага
   if (!card) return;
   card.querySelectorAll('.opt').forEach(o => { o.classList.remove('sel-ok', 'sel-bad'); $('.fb', o).textContent = ''; });
-  resultBox([...card.querySelectorAll('.result')].find(x => !x.closest('details')), 0, 'Ответ не принят', CLOSED_TEXT);
+  const box = [...card.querySelectorAll('.result')].find(x => !x.closest('details'));
+  resultBox(box, 0, 'Ответ не принят', CLOSED_TEXT); showVerdict(box);
 }
 
 /* ---------- отрисовка шагов ---------- */
@@ -1388,8 +1422,9 @@ function examTryStart(s) {
   rememberTry(s);
   return true;
 }
-// после проверки: засчитать попытку и показать остаток под результатом
+// после проверки: показать результат, засчитать попытку и показать остаток под результатом
 function examTryDone(s, box) {
+  showVerdict(box, s);
   const t = examTries(s);
   if (!t) return;
   t.n++; save();
@@ -1651,7 +1686,8 @@ R.code = (s, root) => {
     if (s.server) {   // в браузере эту задачу не проверить — только сохранить для серверной перепроверки
       r.code = code; r.att = (r.att || 0) + 1; r.pending = code; save();
       API.submit(s, 'code', { code }, null, '');
-      return resultBox(box, 0.5, 'Решение сохранено для проверки на сервере', srvNote());
+      resultBox(box, 0.5, 'Решение сохранено для проверки на сервере', srvNote()); showVerdict(box);
+      return;
     }
     check.disabled = true; check.textContent = 'Проверяем…';
     try {
@@ -1668,6 +1704,7 @@ R.code = (s, root) => {
         resultBox(box, 0, 'Не пройден тест №' + res.n + ' из ' + res.total, t);
       }
     } catch (e) { resultBox(box, 0, e.timeout ? 'Превышено время работы' : 'Ошибка проверки', e.timeout ? 'Программа работает слишком долго — возможно, бесконечный цикл или ожидание лишнего input().' : esc(e.message)); r.att = (r.att || 0) + 1; save(); }
+    showVerdict(box, s);
     check.disabled = false; check.textContent = 'Отправить';
   });
   const runIn = el('textarea', { spellcheck: 'false' }); runIn.value = (s.examples && s.examples[0]) ? s.examples[0][0] : '';
@@ -1684,6 +1721,7 @@ R.code = (s, root) => {
         (s.server ? '<div class="note">' + srvNote() + '</div>' : '');
       runOut.hidden = false;
     } catch (e) { runOut.className = 'result bad'; runOut.innerHTML = e.timeout ? 'Превышено время работы (возможно, бесконечный цикл).' : esc(e.message); runOut.hidden = false; }
+    showVerdict(runOut);
     runBtn.disabled = false; runBtn.textContent = 'Запустить';
   });
   const det = el('details', { class: 'run' }, '<summary>Запустить код на своих входных данных</summary>');
@@ -1787,10 +1825,13 @@ function maybePickDesign() {
 function badgeText(s) {
   const g = got(s), r = S.steps[s.id] || {};
   const t = s.cost ? fmt(g) + ' из ' + ofBalls(s.cost) : sc(s.id) ? 'выполнено' : 'без баллов';
-  return t + (SERVER && r.att ? (r.pending ? ' · ждёт проверки' : r.vscore !== undefined ? ' · проверено' : '') : '');
+  // рядом с «Неверно» слова «ждёт проверки» только путают: проверка уже прошла; рядом с «Верно!» — балл предварительный
+  const wait = r.score > 0 ? (s.cost ? ' · предварительно' : '') : r.last === 0 ? '' : ' · ждёт проверки';
+  return t + (SERVER && r.att ? (r.pending ? wait : r.vscore !== undefined ? ' · проверено' : '') : '');
 }
 const stCls = id => { const s = STEPMETA[id]; if (s && !isTask(s)) return readStep(s) ? 'full' : ''; const v = sc(id); return !v ? '' : v === 1 ? 'full' : 'part'; };
 function refreshChrome(s) {
+  if (!CAT) return;   // каталог ещё не загружен
   const tg = totalGot();
   $('#score').innerHTML = (S.name ? '<span class="nm">' + esc(S.name) + '</span>' : '') + '<span class="mini"><i style="width:' + (100 * tg / CAT.total).toFixed(1) + '%"></i></span><span><b>' + fmt(tg) + '</b> из ' + CAT.total + '</span>';
   drawSide();
@@ -1850,10 +1891,47 @@ const nextLesson = () => LESSONS.find(l => { const s = lessonStat(l); return s.n
 function testBanner(m) {
   if (CAT.test) m.appendChild(el('div', { class: 'result bad' }, '<div class="ttl">Тестовая сборка</div>В данных есть эталонные решения — эту сборку нельзя выкладывать студентам.'));
 }
+// сроки студента по модулям (v_deadlines: срок группы, а не общий, и продление). Нет ответа — главная просто без сроков
+let DUE = {}, DUE_AT = 0;
+async function loadDue() {
+  if (!SERVER || !ME || ME.role !== 'student' || CLOSED) return;
+  const { data, error } = await sb.from('v_deadlines').select('section_id, due_at, extended').eq('user_id', ME.user_id).limit(1000);
+  if (error) { DUE_AT = 0; return; }
+  DUE = Object.fromEntries((data || []).map(d => [d.section_id, d])); DUE_AT = Date.now();
+}
+// по календарным дням: срок завтра в 8 утра — «завтра», а не «меньше суток»
+function daysLeft(t, now = Date.now()) {
+  const day = x => { const d = new Date(x); return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / DAY; };
+  const n = day(t) - day(now);
+  return n <= 0 ? 'сегодня' : n === 1 ? 'завтра' : plural(n, 'остался ', 'осталось ', 'осталось ') + n + ' ' + plural(n, 'день', 'дня', 'дней');
+}
+// сроки пришли или обновились — показать, если студент на главной
+function paintDue() {
+  if (!$('#main > .kh, #main > .ws')) return;
+  const was = $('#main > .due'), next = dueBlock();
+  if (was) was.remove();
+  if (next) $('#main').prepend(next);
+}
+function dueBlock() {
+  if (CLOSED || !ME || ME.role !== 'student') return null;
+  const now = Date.now();
+  const list = CAT.modules.map(M => {   // контрольную пишут на паре, задачи со звёздочкой — по желанию, диагностика — без баллов: в долг не идут
+    const todo = M.lessons.filter(l => !isCtrlLesson(l)).flatMap(l => l.steps.filter(s => isTask(s) && s.cost && !s.star && sc(s.id) !== 1).map(() => l));
+    return { M, todo, d: DUE[M.sectionId] || {} };
+  }).filter(x => x.todo.length && x.d.due_at && Date.parse(x.d.due_at) > now).sort((a, b) => Date.parse(a.d.due_at) - Date.parse(b.d.due_at)).slice(0, 3);
+  if (!list.length) return null;
+  const when = t => new Date(t).toLocaleString('ru-RU', { weekday: 'short', day: 'numeric', month: 'long' }) + ', ' + new Date(t).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+  return el('section', { class: 'due' }, '<h2>Ближайшие сроки</h2>' + list.map(({ M, todo, d }) => { const n = todo.length;
+    return '<a href="#' + todo[0].key + '"' + (Date.parse(d.due_at) - now < 3 * DAY ? ' class="soon"' : '') + '><b>' + esc(M.label) + '</b><span>сдать до ' + when(d.due_at) + '</span><span class="left">' + daysLeft(d.due_at) + '</span>' +
+      (d.extended ? '<span class="badge part">срок продлён</span>' : '') + '<span class="n">' + plural(n, 'не решена ', 'не решены ', 'не решено ') + n + ' ' + plural(n, 'задача', 'задачи', 'задач') + '</span></a>'; }).join(''));
+}
 function home() {
   CUR = null; STEP = 0; drawSide(); paintStatus();
   const m = $('#main'); m.className = ''; m.innerHTML = '';
   ({ key: homeKey, ide: homeIde })[design()](m);
+  const due = dueBlock(); if (due) m.prepend(due);
+  // страница открыта давно или сроки в прошлый раз не загрузились — обновить, если студент ещё на главной
+  if (Date.now() - DUE_AT > 6e5) { DUE_AT = Date.now(); loadDue().then(paintDue).catch(() => {}); }
   closedBanner(m);
   window.scrollTo(0, 0);
 }
@@ -2019,7 +2097,9 @@ function lessonDone(l) {
   document.body.appendChild(md);
 }
 
-function route() {
+function route() { openPage(); examCall(); }
+function openPage() {
+  const kb = $('#ktbar'); if (kb) kb.remove();   // полоса пробной КТ — только на её странице: та поставит её сама
   document.body.classList.remove('nav-open');
   if (SERVER && !ME) return;
   document.body.classList.toggle('panel', location.hash.startsWith('#teacher'));
@@ -2080,9 +2160,9 @@ function nameFields(init) {
 }
 const guessName = full => { const p = String(full || '').split(/\s+/).filter(Boolean); return { last: p[0] || '', first: p[1] || '', middle: p.slice(2).join(' ') }; };
 // студент, чьё ФИО ещё не заполнено по полям (записался до 29.10.2026), один раз указывает его сам (set_my_name)
-async function checkName() {
+async function checkName(row) {
   if (!ME || ME.role !== 'student') return;
-  const { data: r } = await sb.from('roster').select('full_name, name_checked_at').eq('email', ME.email).eq('course', COURSE).maybeSingle();
+  const r = row || (await sb.from('roster').select('full_name, name_checked_at').eq('email', ME.email).eq('course', COURSE).maybeSingle()).data;
   if (!r || r.name_checked_at) return;
   let meta = {};
   try { meta = ((await sb.auth.getUser()).data.user || {}).user_metadata || {}; } catch (e) {}
@@ -2138,6 +2218,9 @@ async function myExams(force) {
   // контрольные только этого курса (у студента нескольких курсов — свои группы в каждом)
   EXAMS = error || CLOSED ? [] : (data || []).filter(e => CAT.modules.some(M => M.sectionId === e.section_id)); EXAMS_AT = Date.now();
   EXAM_LIVE = EXAMS.length > 0;
+  const mine = EXAM && EXAMS.find(e => e.exam_id === EXAM.exam_id);
+  if (mine) EXAM.ends_at = mine.ends_at;   // преподаватель добавил время — отсчёт у тех, кто пишет, тоже сдвигается
+  examCall();
   return EXAMS;
 }
 async function sebInfo() {
@@ -2204,11 +2287,31 @@ function examSelText() {
   if (cm && cm.CodeMirror) return cm.CodeMirror.getSelection();
   return String(window.getSelection() || '');
 }
+// полосы внизу экрана: место под ними и кнопка «Отправить» над ними
+function barHeight() {
+  const b = $('.exambar');
+  document.body.classList.toggle('exam-on', !!b);
+  document.documentElement.style.setProperty('--bar-h', (b ? b.offsetHeight + (parseFloat(getComputedStyle(b).bottom) || 0) : 0) + 'px');
+}
+window.addEventListener('resize', barHeight);
+// идёт контрольная, а студент ещё не вошёл: на любой странице курса — кнопка к полю для кода
+function examCall() {
+  const ex = !EXAM && (EXAMS || []).find(e => !e.joined && Date.parse(e.ends_at) > Date.now());
+  const l = ex && LESSONS.find(x => isCtrlLesson(x) && x.mod.sectionId === ex.section_id);
+  let b = $('#examcall');
+  const id = l && !(CUR && CUR.mod === l.mod && isCtrlLesson(CUR)) ? ex.exam_id + ex.ends_at : '';   // на самой странице входа кнопка не нужна
+  if (b && b.dataset.ex !== id) { b.remove(); b = null; }
+  if (id && !b) {
+    b = el('div', { id: 'examcall', class: 'exambar', role: 'status', 'data-ex': id }, '<span class="t">Идёт контрольная до ' + new Date(ex.ends_at).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }) + '</span><span class="b"></span>');
+    $('.b', b).appendChild(el('button', { on: { click: () => { location.hash = l.key; } } }, 'Ввести код'));
+    document.body.appendChild(b);
+  }
+  barHeight();
+}
 // полоса контрольной: текст обновляется каждую секунду, кнопки — только при смене состояния (чтобы клик не терялся)
 function examBar() {
   let b = $('#exambar');
-  document.body.classList.toggle('exam-on', !!EXAM);
-  if (!EXAM) { if (b) b.remove(); return; }
+  if (!EXAM) { if (b) b.remove(); examCall(); return; }
   if (!b) { b = el('div', { id: 'exambar', class: 'exambar', role: 'status' }, '<span class="t"></span><span class="b"></span>'); document.body.appendChild(b); }
   const left = Date.parse(EXAM.ends_at) - Date.now(), live = EXAM.status === 'active' && left > 0;
   const mm = Math.max(0, Math.floor(left / 60000)), ss = Math.max(0, Math.floor(left / 1000) % 60);
@@ -2219,7 +2322,7 @@ function examBar() {
   if (b.dataset.st === st) return;
   b.dataset.st = st;
   const btns = $('.b', b); btns.innerHTML = '';
-  if (!live) { if (inSEB()) btns.appendChild(sebQuitBtn()); return; }
+  if (!live) { if (inSEB()) btns.appendChild(sebQuitBtn()); return barHeight(); }
   if (document.fullscreenEnabled && !document.fullscreenElement) btns.appendChild(el('button', { on: { click: () => document.documentElement.requestFullscreen().catch(() => {}) } }, 'На весь экран'));
   btns.appendChild(el('button', { on: { click: async () => {
     if (!confirm('Завершить контрольную? После этого сдавать её задачи будет нельзя.')) return;
@@ -2228,6 +2331,7 @@ function examBar() {
     if (error) return toast(errText(error));
     EXAM.status = 'finished'; EXAMS = null; examBar(); toast('Контрольная завершена');
   } } }, 'Завершить'));
+  barHeight();
 }
 function startExamMode(ex) {
   if (EXAM && EXAM.exam_id === ex.exam_id) { EXAM.status = ex.status; EXAM.salt = ex.salt || EXAM.salt; examBar(); return; }
@@ -2284,8 +2388,8 @@ async function examCheck(m, l, want) {
     m.className = ''; m.innerHTML = '';
     m.appendChild(el('h1', { class: 'lesson-h' }, esc(l.title)));
     if (CLOSED) { closedBanner(m); lessonLinks(m, l); return true; }
-    m.appendChild(el('section', { class: 'pblock examgate' }, '<h2>Контрольная откроется на паре</h2><p>' +
-      (test ? 'Итоговый тест принимается только на контрольной. ' : '') + 'Когда преподаватель её начнёт, обновите страницу и введите код с доски. ' +
+    m.appendChild(el('section', { class: 'pblock examgate examwait' }, '<h2>Контрольная откроется на паре</h2><p>' +
+      (test ? 'Итоговый тест принимается только на контрольной. ' : '') + 'Когда преподаватель её начнёт, здесь само появится поле для кода с доски — обновлять страницу не нужно. ' +
       (/КТ-\d/.test(l.title) ? 'А пока — <a href="#tools/kt/' + l.key + '">пробная ' + esc(l.title.replace(/\..*$/, '')) + '</a> с таймером и без баллов. ' : '') +
       'Если контрольную пишут в Safe Exam Browser, подготовьте его заранее: ' + sebLinks() + '.</p>'));
     lessonLinks(m, l);
@@ -2345,11 +2449,24 @@ const isAdmin = () => !!ME && ME.role === 'admin';
 const ROLE_NAMES = { student: 'студент', teacher: 'преподаватель', admin: 'руководитель курса', assistant: 'ассистент' };
 const pbtn = (text, fn, primary) => el('button', primary ? { class: 'primary', on: { click: fn } } : { on: { click: fn } }, text);
 const linkBtn = (text, fn) => el('button', { class: 'link', on: { click: fn } }, text);
+// как allRows, но после полной первой страницы — по шесть страниц одновременно: у большой группы v_best это десятки тысяч строк
+async function allRowsWide(make, page = 1000, wide = 6) {
+  const take = i => make().range(i * page, (i + 1) * page - 1);
+  let out = [], res = [await take(0)];
+  for (let next = 1; ; next += wide) {
+    for (const { data, error } of res) {
+      if (error) return { data: null, error };
+      out = out.concat(data || []);
+      if (!data || data.length < page) return { data: out, error: null };
+    }
+    res = await Promise.all(Array.from({ length: wide }, (_, k) => take(next + k)));
+  }
+}
 let TD = null;   // данные панели: roster, profiles, best (v_best), сроки, группы, ссылки, устные проверки — только то, что разрешает RLS
 async function teacherData(force) {
   if (TD && !force && Date.now() - TD.at < 60000) return TD;
   const names = ['roster', 'profiles', 'v_best', 'deadlines', 'extensions', 'groups', 'teacher_groups', 'group_deadlines', 'group_invites', 'oral_checks', 'bonus_points', 'group_closures', 'final_grades'];
-  const res = await Promise.all(names.map(t => t === 'v_best' ? allRows(() => sb.from(t).select('*').order('user_id').order('step_id'))
+  const res = await Promise.all(names.map(t => t === 'v_best' ? allRowsWide(() => sb.from(t).select('*').order('user_id').order('step_id'))
     : t === 'final_grades' ? allRows(() => sb.from(t).select('*').order('closure_id').order('email')) : sb.from(t).select('*').limit(100000)).concat(
     [sb.from('enrollment_requests').select('*').eq('status', 'pending').order('created_at').limit(1000)]));
   for (const x of res.slice(0, names.length - 2)) if (x.error) throw x.error;   // снимков закрытия может не быть в старой схеме (до миграции v16) — это не ошибка панели
@@ -2390,9 +2507,11 @@ function uniOf(bestByStep, rej, bonus) {
 const rejectedOf = (oral, uid) => new Set((oral || []).filter(o => o.user_id === uid && o.status === 'rejected').map(o => o.item));
 function studentRows(td) {
   const prof = Object.fromEntries(td.profiles.map(p => [p.email, p]));
+  const byUser = new Map();   // строки v_best по студентам за один проход: фильтр всех строк на каждого студента замораживал экран на секунды
+  for (const b of td.best) { const a = byUser.get(b.user_id); if (a) a.push(b); else byUser.set(b.user_id, [b]); }
   return td.roster.filter(r => r.role === 'student').map(r => {
     const p = prof[r.email], best = {}, rej = p ? rejectedOf(td.oral, p.user_id) : new Set();
-    if (p) td.best.filter(b => b.user_id === p.user_id).forEach(b => { best[b.step_id] = b; });
+    if (p) (byUser.get(p.user_id) || []).forEach(b => { best[b.step_id] = b; });
     const mods = CAT.modules.map(M => M.lessons.reduce((a, l) => a + (rej.has(itemOf(l.title)) ? 0 : l.steps.reduce((x, s) => x + s.cost * ((best[s.id] || {}).best_on_time || 0), 0)), 0));
     const late = Object.values(best).reduce((a, b) => a + (b.best_late && !b.best_on_time ? 1 : 0), 0);
     const last = Object.values(best).reduce((a, b) => (b.last_at > a ? b.last_at : a), '');
@@ -3716,7 +3835,7 @@ async function cabinet() {
   const subOf = Object.fromEntries((nsub.data || []).concat(sub.data).map(s => [s.id, s]));
   const notesBy = {}; nt.data.forEach(n => (notesBy[n.submission_id] = notesBy[n.submission_id] || []).push(n));
   const best = Object.fromEntries(vb.data.map(b => [b.step_id, b]));
-  const dl = Object.fromEntries(vd.data.map(d => [d.section_id, d]));
+  const dl = DUE = Object.fromEntries(vd.data.map(d => [d.section_id, d])); DUE_AT = Date.now();
   const rej = new Set(oc.data.filter(o => o.status === 'rejected').map(o => o.item));
   const now = Date.now();
   const modPts = M => M.lessons.reduce((a, l) => rej.has(itemOf(l.title)) ? a : l.steps.reduce((x, s) => { const b = best[s.id]; return b ? { t: x.t + s.cost * (b.best_on_time || 0), l: x.l + s.cost * (b.best_late && !b.best_on_time ? b.best_late : 0) } : x; }, a), { t: 0, l: 0 });
@@ -3970,18 +4089,16 @@ async function pyBlocked() {
 // студент на странице инструментов или урока, а контрольная началась или закончилась — перерисовать (раз в 30 с)
 function examWatch() {
   if (!SERVER || !ME || ME.role !== 'student') return;
-  setInterval(async () => {
-    if (document.hidden || (CUR && isCtrlLesson(CUR))) return;
-    const was = examNow();
-    await myExams();
-    if (examNow() !== was && (onTools() || CUR)) route();
-  }, 30000);
-  document.addEventListener('visibilitychange', async () => {
-    if (document.hidden || (CUR && isCtrlLesson(CUR))) return;
-    const was = examNow();
-    await myExams();
-    if (examNow() !== was && (onTools() || CUR)) route();
-  });
+  const check = async () => {
+    const quiet = () => document.hidden || (CUR && isCtrlLesson(CUR) && !$('.examwait'));   // студент вводит код или пишет — не мешать
+    if (quiet()) { if (EXAM && !document.hidden) await myExams(); return; }   // пишет — только сверить время окончания
+    const was = examNow(), list = await myExams();
+    if (quiet()) return;
+    // на странице «Контрольная откроется на паре» — показать поле для кода, как только она началась
+    if ($('.examwait') ? list.some(e => CUR && e.section_id === CUR.mod.sectionId) : examNow() !== was && (onTools() || CUR)) route();
+  };
+  setInterval(check, 30000);
+  document.addEventListener('visibilitychange', check);
 }
 const onTools = () => /^#tools(\/|$)/.test(location.hash);
 async function tools(sub, item) {
@@ -4580,12 +4697,12 @@ async function ktPage(box, l) {
 // полоса пробной КТ внизу экрана — как у настоящей, но другого цвета и без журнала
 function ktBar(html, onFinish) {
   let b = $('#ktbar');
-  document.body.classList.toggle('exam-on', !!html || !!EXAM);
-  if (!html) { if (b) b.remove(); return; }
+  if (!html) { if (b) b.remove(); return barHeight(); }
   if (!b) { b = el('div', { id: 'ktbar', class: 'exambar practice', role: 'status' }, '<span class="t"></span><span class="b"></span>'); document.body.appendChild(b); }
   $('.t', b).innerHTML = html;
   const btns = $('.b', b); btns.innerHTML = '';
   btns.appendChild(el('button', { on: { click: () => { if (confirm('Завершить пробную КТ и посмотреть разбор?')) onFinish(); } } }, 'Завершить'));
+  barHeight();
 }
 
 /* --- Python: песочница --- */
@@ -4723,9 +4840,11 @@ $('#reportBtn').onclick = report;
 $('#toolsBtn').onclick = () => { location.hash = 'tools'; };
 $('#moreBtn').onclick = menu;
 (async () => {
-  try { await loadCatalog(); }
-  catch (e) { $('#main').innerHTML = '<div class="result bad">Не удалось загрузить курс. Проверьте интернет и обновите страницу.</div>'; return; }
+  // каталог — одновременно со входом и профилем, а не перед ними
+  const catalog = loadCatalog().then(() => true, () => false);
+  const noCatalog = () => { $('#main').innerHTML = '<div class="result bad">Не удалось загрузить курс. Проверьте интернет и обновите страницу.</div>'; };
   if (!SERVER) {
+    if (!await catalog) return noCatalog();
     save();
     window.addEventListener('hashchange', route);
     refreshChrome(); route(); askName(); maybePickDesign();
@@ -4742,7 +4861,10 @@ $('#moreBtn').onclick = menu;
   try { const a = (await sb.auth.mfa.getAuthenticatorAssuranceLevel()).data; if (a && a.nextLevel === 'aal2' && a.currentLevel !== 'aal2') return toLogin({ mfa: '1' }); } catch (e) {}
   if (/access_token|refresh_token/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search);
   const loadProfile = () => sb.from('profiles').select('user_id, email, full_name, role').eq('user_id', session.user.id).maybeSingle();
-  let { data: prof, error } = await loadProfile(), joinNote = '';
+  const loadRoster = email => sb.from('roster').select('role, group_name, full_name, name_checked_at').eq('email', email).eq('course', COURSE).maybeSingle();
+  // профиль и запись на курс — одновременно (почта из сеанса); после записи по ссылке список ещё не готов — тогда по очереди
+  const guess = !join && (session.user.email || '').toLowerCase();
+  let [{ data: prof, error }, early] = await Promise.all([loadProfile(), guess ? loadRoster(guess) : null]), joinNote = '';
   if (!error && join) {   // запись по ссылке: почта уже подтверждена кодом из письма (или входом через Google)
     const r = await sb.rpc('join_group', { invite_code: join.code, full_name: join.name || null, p_last: join.last || null, p_first: join.first || null, p_middle: join.middle || null });
     doneJoin();
@@ -4756,7 +4878,8 @@ $('#moreBtn').onclick = menu;
   if (error && /второй фактор|вторым фактором|mfa/i.test((error.message || '') + ' ' + (error.hint || ''))) return location.replace(PLATFORM + 'account.html?next=' + encodeURIComponent(location.pathname) + '#mfa');
   if (error) { $('#main').innerHTML = '<div class="result bad">Не удалось загрузить профиль: ' + esc(errText(error)) + '. Обновите страницу.</div>'; return; }
   if (!prof || !prof.role) return notEnrolled(session.user, joinNote);
-  const { data: mine, error: mErr } = await sb.from('roster').select('role, group_name').eq('email', prof.email).eq('course', COURSE).maybeSingle();
+  const { data: mine, error: mErr } = early && prof.email === guess ? early : await loadRoster(prof.email);
+  if (!await catalog) return noCatalog();
   if (mErr) { $('#main').innerHTML = '<div class="result bad">Не удалось загрузить запись на курс: ' + esc(errText(mErr)) + '. Обновите страницу.</div>'; return; }
   if (!mine && prof.role !== 'admin') return notEnrolled(session.user, joinNote);
   prof.role = prof.role === 'admin' ? 'admin' : mine.role;
@@ -4764,7 +4887,8 @@ $('#moreBtn').onclick = menu;
   // не ответил или старая база — считаем группу открытой: решает всё равно сервер
   const closedP = ME.role === 'student' && mine.group_name ? sb.rpc('group_closed', { p_group: mine.group_name }).then(r => !r.error && r.data === true, () => false) : false;
   loadLocal(courseKey(ME.user_id));
-  try { await loadPrefs(); } catch (e) {}
+  const prefs = loadPrefs().catch(() => {});   // настройки, контрольные, сроки и прогресс — одновременно
+  DUE_AT = Date.now(); loadDue().then(paintDue).catch(() => { DUE_AT = 0; });   // главная сроков не ждёт
   examResume().catch(() => {});
   examWatch();
   try { if (localStorage.getItem(KEY + '-consent')) sb.rpc('accept_terms').then(() => {}); } catch (e) {}
@@ -4772,12 +4896,12 @@ $('#moreBtn').onclick = menu;
   const hb = isStaff() ? el('button', { class: 'primary', on: { click: () => { location.hash = 'teacher'; } } }, 'Панель')
     : el('button', { on: { click: () => { location.hash = 'me'; } } }, 'Мой кабинет');
   $('#reportBtn').after(hb);
-  try { await flushOutbox(); await pullProgress(); } catch (e) { toast('Прогресс с сервера не загрузился: ' + errText(e)); }
+  await Promise.all([prefs, flushOutbox().then(pullProgress).catch(e => toast('Прогресс с сервера не загрузился: ' + errText(e)))]);
   if (await closedP) markClosed();
   save();
   window.addEventListener('hashchange', route);
   refreshChrome(); route();
-  await checkName().catch(() => {});
+  await checkName(mine).catch(() => {});   // строка списка уже есть — без второго запроса
   maybePickDesign();
   if (joinNote) toast(joinNote);
   sb.auth.onAuthStateChange(ev => { if (ev === 'SIGNED_OUT') toLogin(); });
