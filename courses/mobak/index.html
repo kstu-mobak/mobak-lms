@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-1bfZh1GPV3sJnlIM8RlZ4Mw4c58rfha+y30xNElEoG4=' 'sha256-Qzj+/+JoTvnBL6whJKaYgF8m0KFzZTH592642wCWuC4=' https://cdnjs.cloudflare.com 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://tdyxkkylfhqpvdlbpwzs.supabase.co wss://tdyxkkylfhqpvdlbpwzs.supabase.co https://cdn.jsdelivr.net/pyodide/v0.27.7/full/; worker-src blob:; base-uri 'self'; form-action 'self'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-1bfZh1GPV3sJnlIM8RlZ4Mw4c58rfha+y30xNElEoG4=' 'sha256-zw0AczQBa0XQIS9e3LRotSWXdkgtpPE8z11EKUVDL3g=' https://cdnjs.cloudflare.com 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://tdyxkkylfhqpvdlbpwzs.supabase.co wss://tdyxkkylfhqpvdlbpwzs.supabase.co https://cdn.jsdelivr.net/pyodide/v0.27.7/full/; worker-src blob:; base-uri 'self'; form-action 'self'; object-src 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%228%22 fill=%22%235b3df5%22/%3E%3Crect x=%227%22 y=%227%22 width=%228%22 height=%228%22 rx=%222%22 fill=%22%23ffc93c%22/%3E%3Crect x=%2217%22 y=%2217%22 width=%228%22 height=%228%22 rx=%222%22 fill=%22%23ffc93c%22/%3E%3Crect x=%2217%22 y=%227%22 width=%228%22 height=%228%22 rx=%222%22 fill=%22%23fff%22 opacity=%22.3%22/%3E%3Crect x=%227%22 y=%2217%22 width=%228%22 height=%228%22 rx=%222%22 fill=%22%23fff%22 opacity=%22.3%22/%3E%3C/svg%3E">
 <title>МОБАК — курс</title>
@@ -432,6 +432,7 @@ body.exam-on { padding-bottom: 76px; }
 .exlive { display: flex; flex-wrap: wrap; gap: 18px; align-items: center; }
 .excodebox { display: flex; flex-direction: column; padding: 10px 18px; border: 2px solid var(--accent); border-radius: var(--r-sm); }
 .excodebox b { font: 700 40px/1.1 var(--mono); letter-spacing: 4px; }
+.modal.exstuck { z-index: 75; }   /* выше полосы контрольной (70): на телефоне она закрывала кнопки окна */
 .modal.excode .box { text-align: center; }
 .modal.excode .big { font: 700 min(20vw, 200px)/1 var(--mono); letter-spacing: .08em; margin: 10px 0 20px; }
 table.examtab td.hot { color: #b3261e; font-weight: 700; }
@@ -1522,8 +1523,17 @@ function loadLocal(key) {
   try { const raw = localStorage.getItem(key); if (raw) S = Object.assign(S, JSON.parse(raw)); } catch (e) {}
 }
 if (!SERVER) { loadLocal(COURSE === 'mobak' ? KEY : KEY + ':' + COURSE); if (!S.uid) S.uid = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2)); }
-// выход: кеш прогресса и код песочницы — данные этого человека на общем компьютере; неотправленные ответы (outbox) остаются
-function forgetLocal() { try { if (KEYU) localStorage.removeItem(KEYU); localStorage.removeItem(KEY + '-sandbox'); } catch (e) {} }
+// выход: кеш прогресса и код песочницы — данные этого человека на общем компьютере; неотправленные ответы (outbox) остаются.
+// false — в браузере нет места, и неотправленный ответ живёт только на этой странице: уйти сейчас — потерять его
+function forgetLocal(sandbox = true) {
+  try { if (KEYU) localStorage.removeItem(KEYU); if (sandbox) localStorage.removeItem(KEY + '-sandbox'); } catch (e) {}
+  if (outInMem()) setOutbox(outbox());   // место освободилось — теперь очередь может записаться
+  return !outInMem();
+}
+async function signOut(then) {
+  if (!forgetLocal(false) && !confirm('Ответ ещё не отправлен, а сохранить его в браузере не удалось. Если выйти сейчас, он пропадёт. Выйти?')) { save(); return; }
+  await sb.auth.signOut(); forgetLocal(); then();
+}
 let saveWarned = false;
 function save() {
   try { localStorage.setItem(KEYU, JSON.stringify(S)); }
@@ -1545,8 +1555,26 @@ const isNetwork = e => /Failed to fetch|NetworkError|Load failed|fetch/i.test((e
 
 // очередь сдач, которые не ушли: отправляются при запуске, после каждой сдачи, когда вернулась связь и раз в минуту
 const outboxKey = () => KEYU + '-outbox';
-function outbox() { try { return JSON.parse(localStorage.getItem(outboxKey()) || '[]'); } catch (e) { return []; } }
-function setOutbox(a) { try { localStorage.setItem(outboxKey(), JSON.stringify(a)); } catch (e) {} }
+// Хранилище браузера может быть переполнено или запрещено. Тогда незаписанные ответы живут в памяти страницы, и студенту
+// сказано её не закрывать. DELIVERED — уже решённые: если и удалить строку из хранилища не вышло, второй раз она не уйдёт
+let OUTMEM = null;   // { key, rows }
+const DELIVERED = new Set();
+const outInMem = () => !!OUTMEM && OUTMEM.key === outboxKey() && OUTMEM.rows.some(r => !DELIVERED.has(r.id));
+function outStored() { try { return JSON.parse(localStorage.getItem(outboxKey()) || '[]'); } catch (e) { return []; } }
+function outbox() {
+  const a = outStored(), m = outInMem() ? OUTMEM.rows.filter(r => !a.some(x => x.id === r.id)) : [];
+  return a.concat(m).filter(r => !DELIVERED.has(r.id));
+}
+function setOutbox(a) {
+  try { localStorage.setItem(outboxKey(), JSON.stringify(a)); OUTMEM = null; }
+  catch (e) { const was = outStored(); OUTMEM = { key: outboxKey(), rows: a.filter(r => !was.some(x => x.id === r.id)) }; }
+}
+// связь может зависнуть без ошибки: дольше NET_WAIT не ждём, это обычный обрыв. Повтор сдачи с тем же id безопасен
+let NET_WAIT = 15000;
+function timed(q) {
+  return Promise.race([Promise.resolve(q).then(r => r, e => ({ error: e })),
+    new Promise(ok => setTimeout(() => ok({ error: { message: 'Failed to fetch: сервер не ответил вовремя', code: '' } }), NET_WAIT))]);
+}
 // одна отправка за раз: иначе две сдачи подряд отправили бы каждый сохранённый ответ дважды
 let flushing = null;
 function flushOutbox() { return flushing = flushing || drainOutbox().finally(() => { flushing = null; }); }
@@ -1560,32 +1588,45 @@ function newId() {
 // Окончательный отказ: правило платформы («МОБАК: …») или негодные данные. Всё прочее (истёк вход, частота, таймаут,
 // сбой сервера) временно: ответ остаётся в очереди
 const isRefusal = e => { const k = String((e && e.code) || ''); return k === 'P0001' || /^2[23]/.test(k) || (k === '42501' && /^МОБАК:/.test(e.message || '')); };
+// Ответы в пути: id сдачи -> её строка. Очередь их не трогает, «Завершить» контрольную их дожидается
+const SENDING = new Map();
 // отправить ответ; null — он на сервере, в том числе с прошлого раза
 async function sendRow(row) {
-  const { error } = await sb.from('submissions').insert(row);
+  const { error } = await timed(sb.from('submissions').insert(row));
   if (!error || error.code === '23505') return null;
   if (isRefusal(error)) {   // лимит попыток контрольной проверяется раньше повтора id
-    const { data } = await sb.from('submissions').select('id').eq('id', row.id);
+    const { data, error: unknown } = await timed(sb.from('submissions').select('id').eq('id', row.id));
+    if (unknown) return { message: errText(unknown), code: '' };   // есть ли ответ на сервере, неизвестно: отказом не считаем, спросим позже
     if (data && data.length) return null;
   }
   return error;
 }
 // из очереди убирается ровно отправленный ответ: пока идёт отправка, студент мог сохранить в неё ещё один
-function dropFromOutbox(row) { setOutbox(outbox().filter(x => x.id !== row.id)); }
+function dropFromOutbox(row) { DELIVERED.add(row.id); setOutbox(outbox()); }
 let retryAt = 0;
-function retryLater() { clearTimeout(retryAt); retryAt = setTimeout(flushOutbox, 60000); }
+function retryLater() { clearTimeout(retryAt); retryAt = setTimeout(flushOutbox, EXAM && EXAM.status === 'active' ? 10000 : 60000); }   // на контрольной минута дорога
 window.addEventListener('online', () => flushOutbox());
 async function drainOutbox() {
   if (!sb || !ME) return;
-  let lost = 0, why = '', wait = 0, later = false;
+  let lost = 0, why = '', wait = 0, later = false, cut = 0;
   const rows = outbox();
   if (rows.some(r => !r.id)) { rows.forEach(r => { r.id = r.id || newId(); }); setOutbox(rows); }   // сохранены прежней версией сайта
   for (const row of rows) {
-    const error = await sendRow(row);
+    if (SENDING.has(row.id)) continue;
+    const error = await sendRow(row).catch(e => e);
     if (error && isClosed(error)) { wait++; continue; }   // откроют группу заново — ответ уйдёт сам
-    if (error && !isRefusal(error)) { later = true; continue; }
+    if (error && !isRefusal(error)) {
+      later = true;
+      if (!isNetwork(error)) { cut = 0; continue; }
+      // непрошедший — в конец: если сеть режет именно его, остальных он не задержит. Два обрыва подряд — связи нет
+      setOutbox(outbox().filter(x => x.id !== row.id).concat([row]));
+      if (++cut > 1) break;
+      continue;
+    }
+    cut = 0;
     if (error) { lost++; why = errText(error); }
     dropFromOutbox(row);
+    srvDone(row, error);
   }
   if (later) retryLater();
   if (wait) toast('Группа закрыта: ответы, сохранённые без связи (' + wait + '), не отправлены. Они останутся в этом браузере и уйдут, если преподаватель откроет группу.');
@@ -1617,13 +1658,20 @@ const API = {
   async submit(step, kind, payload, prelim, hint) {
     if (!sb || !ME) return;
     const row = { id: newId(), step_id: step.id, kind, payload, prelim_score: prelim, prelim_hint: (hint || '').slice(0, 4000) || null };
-    const error = await sendRow(row), later = error && !isClosed(error) && !isRefusal(error);
+    // сначала на устройство: страницу могут закрыть, пока ответ в пути. Повтор с тем же id второй сдачи не создаёт
+    setOutbox(outbox().concat([row])); rec(step.id).newest = row.id;   // последняя попытка: очередь порядка не хранит
+    const way = sendRow(row).catch(e => e);
+    SENDING.set(row.id, { row, way });
+    const error = await way, later = error && !isClosed(error) && !isRefusal(error);
+    SENDING.delete(row.id);
+    if (!later) dropFromOutbox(row);
+    srvDone(row, later ? null : error);
     const r = rec(step.id);
     if (!error || later) keepTry(step, prelim, payload);
     if (!error) { r.pending = true; save(); refreshChrome(step); flushOutbox(); return; }
     if (later) {
-      setOutbox(outbox().concat([row])); r.pending = true; save(); refreshChrome(step); retryLater();
-      toast(isNetwork(error) ? 'Нет связи с сервером: ответ сохранён и отправится позже' : 'Ответ сохранён в этом браузере и отправится позже: сервер сейчас его не принял');
+      r.pending = true; save(); refreshChrome(step); retryLater();
+      toast(outInMem() ? 'Ответ ещё не отправлен. Не закрывайте страницу: сохранить его в браузере не удалось' : isNetwork(error) ? 'Нет связи с сервером: ответ сохранён и отправится позже' : 'Ответ сохранён в этом браузере и отправится позже: сервер сейчас его не принял');
     }
     else {
       toast('Сервер не принял ответ: ' + errText(error));
@@ -1669,7 +1717,7 @@ async function pullProgress() {
   for (const x of subs.data) {
     const r = rec(x.step_id);
     att[x.step_id] = (att[x.step_id] || 0) + 1;
-    r.score = Math.max(r.score || 0, x.prelim_score || 0);
+    r.score = Math.max(r.score || 0, x.prelim_score || 0); r.srvOk = Math.max(r.srvOk || 0, x.prelim_score || 0);
     if (x.id in ver) r.vscore = Math.max(r.vscore === undefined ? 0 : r.vscore, ver[x.id]);
     else { r.pendingSrv = true; (SENT[x.step_id] = SENT[x.step_id] || []).push([Date.parse(x.created_at), x.prelim_score || 0]); }
     if (x.kind === 'code') { if (r.code === undefined) r.code = x.payload.code; if (x.prelim_score === 1) r.solved = x.payload.code; }
@@ -2058,12 +2106,13 @@ function examTries(s) {
   const L = STEPMETA[s.id] && STEPMETA[s.id].lesson;
   if (!L || !isCtrlLesson(L) || !EXAM || EXAM.status !== 'active' || EXAM.section_id !== L.mod.sectionId) return null;
   const r = rec(s.id);
-  if (!r.kt || r.kt.exam !== EXAM.exam_id) r.kt = { exam: EXAM.exam_id, n: 0 };
+  if (!r.kt || r.kt.exam !== EXAM.exam_id) { r.kt = { exam: EXAM.exam_id, n: 0 }; delete r.refused; }
   return r.kt;
 }
 // перед проверкой ответа: false — попытки на эту задачу кончились
 function examTryStart(s) {
   if (CLOSED) { toast(CLOSED_TEXT); return false; }
+  if (examEnding) { toast('Контрольная завершается, новые ответы не принимаются'); return false; }
   const t = examTries(s);
   if (t && s.srv && t.n >= 1) { toast('На контрольной ответ на этот вопрос отправляется один раз — он уже отправлен'); return false; }
   if (t && t.n >= EXAM_TRIES) { toast('На контрольной — не больше ' + EXAM_TRIES + ' попыток на задачу'); return false; }
@@ -2086,19 +2135,80 @@ function examTryDone(s, box) {
 // тесте). Ключа ответа в данных сайта нет: «верно/неверно» здесь не узнать и не подобрать. Балл ставит перепроверка на
 // сервере; на контрольной ответ отправляется один раз (сервер считает так же — submissions_guard, v14)
 const SRV_SENT = 'Ответ отправлен';
+// Что с ответом на самом деле: в пути, ждёт связи на устройстве, отклонён (r.refused — причина) или принят сервером
+const SRV_BOX = {};   // id шага -> { s, box, note }: чтобы переписать сообщение, когда судьба ответа решится
+function srvState(id) { return [...SENDING.values()].some(x => x.row.step_id === id) ? 'way' : outbox().some(x => x.step_id === id) ? 'kept' : rec(id).refused ? 'no' : 'ok'; }
+function srvSay(s, box, note) {
+  SRV_BOX[s.id] = { s, box, note };
+  const st = srvState(s.id), [ttl, text] = {
+    way: ['Отправляем ответ…', 'Подождите: сервер ещё не подтвердил, что получил его.'],
+    kept: [outInMem() ? 'Ответ ещё не отправлен' : 'Ответ сохранён на этом устройстве', !LES_OVER.has(STEPMETA[s.id].lesson.mod.sectionId) ? outInMem()
+      ? 'Сервер его не получил, а в браузере нет места, чтобы его сохранить. Не закрывайте страницу: ответ отправится сам, как только появится связь.'
+      : 'Сервер его ещё не получил. Ответ отправится сам, как только появится связь. До этого не закрывайте страницу и не завершайте контрольную.'
+      : 'Сервер его не получил, а контрольная уже закончилась. Не закрывайте страницу и позовите преподавателя.'],
+    no: ['Ответ не принят', 'Сервер отклонил ответ: ' + esc(rec(s.id).refused || '') + '. Ответ не засчитан.'],
+    ok: [SRV_SENT, note] }[st];
+  box.className = 'result' + (st === 'no' ? ' bad' : st === 'kept' ? ' part' : '');
+  box.innerHTML = '<div class="ttl">' + ttl + '</div><div>' + text + '</div>';
+  box.hidden = false;
+}
+const refusedBox = (box, why) => resultBox(box, 0, 'Ответ не принят', 'Сервер отклонил ответ: ' + esc(why) + '. Ответ не засчитан.');
+// Судьба ответа решилась. Отклонённый сервер не записал: попытку он не тратит и балла не даёт, на него можно ответить снова.
+// Балл — лучший из принятых сервером (r.srvOk) и тех, что ещё в пути: отказ одному ответу не трогает остальные
+function srvDone(row, error) {
+  const M = STEPMETA[row.step_id];
+  if (isClosed(error) || !M || !isCtrlLesson(M.lesson)) return;
+  const id = row.step_id, r = rec(id), srv = ['choice', 'matching', 'number', 'parsons'].includes(row.kind), text = error ? errText(error).replace(/\.$/, '') : '';
+  const spent = /один раз|не больше \d+ попыт/.test(text);   // на сервере уже есть другие ответы: попытку не возвращаем
+  const way = outbox().filter(x => x.step_id === id && x.id !== row.id), last = !r.newest || r.newest === row.id, score = row.prelim_score || 0;
+  if (!error) {
+    if (!outbox().some(x => x.id === row.id)) {   // принят, а не отложен в очередь
+      r.srvOk = Math.max(r.srvOk || 0, score);
+      if (last || score >= (r.refusedScore || 0)) delete r.refused;   // принят ответ старее и хуже отклонённого — отказ ещё важен
+    }
+  }
+  else {
+    const t = examTries(M);   // счёт попыток этой контрольной заводится раньше отказа: новый счёт стирает прежний отказ
+    if (!spent && t && t.n) t.n--;
+    else if (t && !srv) t.n = EXAM_TRIES;
+    if (!srv) {
+      r.score = Math.max(r.srvOk || 0, ...way.map(x => x.prelim_score || 0));
+      if (r.score < 1) delete r.solved;
+      if (!way.length && r.srvOk === undefined) r.pending = false;
+    }
+    if (!spent && (last || score > r.score)) { r.refused = text; r.refusedScore = score; }   // отказ старому ответу после лучшего нового ничего не меняет
+    if (BEFORE[id] && --BEFORE[id].n < 1) delete BEFORE[id];
+  }
+  save();
+  if (design() === 'new' && $('#main.n-fin > .n-end')) lesEndDraw();   // итог контрольной считает только полученное сервером
+  if ($('.modal.exstuck') && EXAM) examStuck(EXAM.section_id);
+  const card = $('#st' + id);
+  if (error && !spent && design() === 'new' && card) card.querySelectorAll('.n-body input, .n-body select, .n-body textarea, .parsons button').forEach(i => { i.disabled = false; });   // можно ответить снова
+  if (!srv) {   // «Верно!» поставил браузер. После более нового ответа на экране уже его результат
+    if (!error || !card) return;
+    refreshChrome(M); if (design() === 'new') lesWay();
+    if (!last) return;
+    const box = [...card.querySelectorAll('.result')].find(x => !x.closest('details'));
+    refusedBox(box, text); showVerdict(box);
+    return;
+  }
+  const x = SRV_BOX[id];
+  if (!x || !x.box.isConnected || x.box.hidden) return;
+  srvSay(x.s, x.box, x.note);
+  $('#say').textContent = x.box.innerText;
+  if (design() === 'new') lesPaintAll();
+}
 function srvNote(s, box) {
   if (!s.srv) return null;
   const t = examTries(s);
-  if (t && t.n >= 1) { box.className = 'result'; box.innerHTML = '<div class="ttl">' + SRV_SENT + '</div><div>Изменить его на этой контрольной нельзя. Балл появится после проверки на сервере.</div>'; box.hidden = false; }
+  if (srvState(s.id) !== 'ok' || (t && t.n >= 1)) { srvSay(s, box, 'Изменить его на этой контрольной нельзя. Балл появится после проверки на сервере.'); }
   return el('p', { class: 'small srvnote' }, 'Ответ проверит сервер после контрольной. На контрольной его можно отправить один раз — проверьте перед отправкой.');
 }
 function srvSubmit(s, box, kind, payload, extra) {
   const r = rec(s.id);
-  r.att = (r.att || 0) + 1; r.ts = Date.now(); Object.assign(r, extra); save();
+  r.att = (r.att || 0) + 1; r.ts = Date.now(); Object.assign(r, extra); delete r.refused; save();
   API.submit(s, kind, payload, null, '');
-  box.className = 'result';
-  box.innerHTML = '<div class="ttl">' + SRV_SENT + '</div><div>Верен ли он — покажет проверка на сервере после контрольной.</div>';
-  box.hidden = false;
+  srvSay(s, box, 'Верен ли он — покажет проверка на сервере после контрольной.');
   examTryDone(s, box);
   refreshChrome(s);
 }
@@ -2274,6 +2384,7 @@ R.dataset = (s, root) => {
   const go = async () => {
     if (!inp.value.trim()) return toast('Введите ответ');
     if (!examTryStart(s)) return;
+    const checked = checkStart(s);
     send.disabled = true; send.textContent = 'Проверяем…';
     try {
       const res = JSON.parse(await py('ds_check', [s.src, seed(), inp.value]));
@@ -2282,12 +2393,14 @@ R.dataset = (s, root) => {
       resultBox(box, res.score, res.score === 1 ? 'Верно!' : res.score > 0 ? 'Частично верно: ' + fmt(res.score * s.cost) + ' из ' + ofBalls(s.cost) : 'Неверно', esc(res.hint || ''));
       examTryDone(s, box);
     } catch (e) { toast(e.timeout ? 'Превышено время проверки' : 'Ошибка проверки: ' + e.message); }
+    checked();
     send.disabled = false; send.textContent = lesSend(s);
   };
   inp.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
   send.addEventListener('click', go);
   const acts = el('div', { class: 'actions' }); acts.append(send);
   root.append(area, inp, acts, box, stat);
+  if (r.refused) refusedBox(box, r.refused);
   show();
   if (r.ds === undefined) load();
 };
@@ -2331,6 +2444,7 @@ R.code = (s, root) => {
     if (await pyBlocked()) return;
     const code = ed.get();
     if (!code.trim() || code.trim() === tpl.trim()) return toast('Сначала напишите решение');
+    if (examEnding && isCtrlLesson(STEPMETA[s.id].lesson)) return toast('Контрольная завершается, новые ответы не принимаются');
     rememberTry(s);
     if (s.server) {   // в браузере эту задачу не проверить — только сохранить для серверной перепроверки
       r.code = code; r.att = (r.att || 0) + 1; r.pending = code; save();
@@ -2339,6 +2453,7 @@ R.code = (s, root) => {
       return;
     }
     check.disabled = true; check.textContent = 'Проверяем…';
+    const checked = checkStart(s);
     try {
       const res = JSON.parse(await py('code_check', [s.src, s.header, s.footer, code, (s.examples || []).length], budget(), s.header + '\n' + code + '\n' + s.footer));
       setScore(s, res.ok ? 1 : 0, { code, solved: res.ok ? code : r.solved });
@@ -2353,6 +2468,7 @@ R.code = (s, root) => {
         resultBox(box, 0, 'Не пройден тест №' + res.n + ' из ' + res.total, t);
       }
     } catch (e) { resultBox(box, 0, e.timeout ? 'Превышено время работы' : 'Ошибка проверки', e.timeout ? 'Программа работает слишком долго — возможно, бесконечный цикл или ожидание лишнего input().' : esc(e.message)); r.att = (r.att || 0) + 1; save(); }
+    checked();
     showVerdict(box, s);
     check.disabled = false; check.textContent = lesSend(s);
   });
@@ -2860,7 +2976,7 @@ function notEnrolled(user, note) {
   if (note) box.appendChild(el('div', { class: 'result bad' }, esc(note)));
   const acts = el('div', { class: 'actions' });
   acts.append(el('a', { class: 'btn primary', href: PLATFORM + 'course.html?c=' + encodeURIComponent(COURSE) }, 'Записаться на курс'), el('a', { class: 'btn', href: PLATFORM }, 'Все курсы'),
-    el('button', { class: 'link', on: { click: async () => { await sb.auth.signOut(); forgetLocal(); toLogin(); } } }, 'Войти другой почтой'));
+    el('button', { class: 'link', on: { click: () => signOut(toLogin) } }, 'Войти другой почтой'));
   box.appendChild(acts); m.appendChild(box);
 }
 
@@ -2945,6 +3061,81 @@ async function examFlush() {
   const { error } = await sb.from('exam_events').insert(rows).then(r => r, e => ({ error: e }));
   if (error && isNetwork(error)) EXQ.unshift(...rows);
 }
+// Ответы, которые браузер ещё проверяет (задачи с данными и с программой): отправка — после проверки
+const CHECKING = new Map();
+function checkStart(s) { let done; CHECKING.set(s.id, new Promise(ok => { done = ok; })); return () => { CHECKING.delete(s.id); done(); if ($('.modal.exstuck') && EXAM) examStuck(EXAM.section_id); }; }
+// Задачи контрольной, ответа на которые у сервера нет, хотя студент ответил: [{ s, why, checking }], why — причина отказа или ''
+function examOpen(sec) {
+  const way = new Set(outbox().map(r => r.step_id));
+  return examSteps(sec).map(s => ({ s, checking: CHECKING.has(s.id) && !way.has(s.id), why: way.has(s.id) || CHECKING.has(s.id) ? '' : (S.steps[s.id] || {}).refused })).filter(x => x.why !== undefined);
+}
+// Перед «Завершить»: после него сервер ответы уже не примет. Дождаться тех, что в пути, и отправить сохранённые на устройстве
+async function examSettle(sec) {
+  const all = async () => {
+    await Promise.all(CHECKING.values());
+    await Promise.all([...SENDING.values()].map(x => x.way));
+    // проход, который уже идёт, мог начаться раньше, чем ответ попал в очередь, — тогда нужен ещё один
+    for (let i = 0; i < 2 && examOpen(sec).some(x => !x.why); i++) await flushOutbox();
+  };
+  await Promise.race([all(), new Promise(ok => setTimeout(ok, NET_WAIT + 5000))]);
+}
+let examEnding = false;
+async function examFinish(sure) {
+  if (examEnding || !EXAM) return;
+  const ex = EXAM;
+  examEnding = true; examStuckClose();
+  const say = t => { const b = $('#exambar .exEnd'); if (b) b.textContent = t; };   // полоса за это время могла перерисоваться
+  let open = [];
+  try {
+    if (sure !== 'force') {
+      say('Отправляем ответы…');
+      await examSettle(ex.section_id);
+      open = examOpen(ex.section_id);
+      if (open.length) return;
+    }
+    await timed(examFlush());
+    const { error } = await timed(sb.rpc('exam_finish', { p_exam: ex.exam_id }));
+    if (error) return toast('Контрольная не завершена: ' + errText(error));
+    ex.status = 'finished'; EXAMS = null; examBar();
+    if (design() === 'new' && CUR && isCtrlLesson(CUR) && CUR.mod.sectionId === ex.section_id && $('#main > .n-end')) lesEnd(); else toast('Контрольная завершена');
+  } finally {
+    examEnding = false; say('Завершить');
+    if (open.length && !LES_OVER.has(ex.section_id)) examStuck(ex.section_id);
+  }
+}
+// окно перекрывает страницу: пока оно открыто, остальное недоступно и мыши, и клавиатуре
+function examStuckClose() {
+  const md = $('.modal.exstuck'); if (!md) return;
+  md.remove(); document.querySelectorAll('[data-exinert]').forEach(x => { x.inert = false; delete x.dataset.exinert; });
+}
+// Контрольная не завершена: что не дошло и что отклонено. Открытое окно перерисовывается, когда судьба ответа решилась
+function examStuck(sec) {
+  const list = examOpen(sec), key = JSON.stringify(list.map(x => [x.s.id, x.why, x.checking])), old = $('.modal.exstuck');
+  if (old && old.dataset.key === key) return;
+  examStuckClose();
+  if (!list.length) { toast('Неотправленных ответов нет. Контрольную можно завершить'); return; }
+  const wait = list.filter(x => !x.why && !x.checking), chk = list.filter(x => x.checking), no = list.filter(x => x.why), n = wait.length, c = chk.length, k = no.length;
+  const name = s => esc(s.lesson.title + ', ' + (design() === 'new' ? lesStepWord(s) : 'шаг ' + s.num));
+  const md = el('div', { class: 'modal exstuck', 'data-key': key });
+  md.innerHTML = '<div class="box" role="dialog" aria-modal="true" aria-labelledby="exStT"><h2 id="exStT" tabindex="-1">Контрольная не завершена</h2>' +
+    (n ? '<p>Сервер ещё не получил ' + n + ' ' + plural(n, 'ответ', 'ответа', 'ответов') + ':</p><ul>' + wait.map(x => '<li>' + name(x.s) + '</li>').join('') + '</ul><p>' +
+      (outInMem() ? 'Не закрывайте страницу: в браузере нет места, чтобы сохранить ' + plural(n, 'его', 'их', 'их') + '.' : plural(n, 'Он сохранён', 'Они сохранены', 'Они сохранены') + ' на этом устройстве.') +
+      ' Проверьте связь и отправьте ещё раз. Если не получается, позовите преподавателя.</p>' : '') +
+    (c ? '<p>Браузер ещё проверяет ' + c + ' ' + plural(c, 'ответ', 'ответа', 'ответов') + ':</p><ul>' + chk.map(x => '<li>' + name(x.s) + '</li>').join('') +
+      '</ul><p>Подождите: после проверки ' + plural(c, 'он отправится сам', 'они отправятся сами', 'они отправятся сами') + '.</p>' : '') +
+    (k ? '<p>Сервер отклонил ' + k + ' ' + plural(k, 'ответ', 'ответа', 'ответов') + ', ' + plural(k, 'он не засчитан', 'они не засчитаны', 'они не засчитаны') + ':</p><ul>' +
+      no.map(x => '<li>' + name(x.s) + ': ' + esc(x.why) + '</li>').join('') + '</ul><p>Пока контрольная идёт, на ' + plural(k, 'эту задачу', 'эти задачи', 'эти задачи') + ' можно ответить снова.</p>' : '') +
+    '<div class="actions"></div></div>';
+  const go = (cls, text, fn) => $('.actions', md).appendChild(el('button', { class: cls, on: { click: () => { examStuckClose(); fn(); } } }, text));
+  const back = () => { const b = $('#exambar .exEnd'); if (b) b.focus(); };
+  if (n || c) { go('primary', n ? 'Отправить ещё раз' : 'Завершить, когда проверится', () => examFinish('sure')); go('', 'Вернуться к задачам', back); }
+  else go('primary', 'Ответить снова', () => { const s = no[0].s; if (CUR === s.lesson) (design() === 'new' ? lesGo : goStep)(s.num); else location.hash = s.lesson.key + '/' + s.num; });
+  go('link', 'Завершить без ' + plural(n + c + k, 'него', 'них', 'них'), () => examFinish('force'));
+  md.addEventListener('keydown', e => { if (e.key === 'Escape') { examStuckClose(); back(); } });
+  [...document.body.children].forEach(x => { if (!x.inert && x.id !== 'say' && !x.classList.contains('toast')) { x.inert = true; x.dataset.exinert = ''; } });
+  document.body.appendChild(md);
+  $('#exStT', md).focus();
+}
 let examCopied = '', awayFrom = { hidden: 0, blur: 0 }, examTimer = null;
 function examSelText() {
   const a = document.activeElement, cm = a && a.closest && a.closest('.CodeMirror');
@@ -2977,7 +3168,7 @@ function examCall() {
 // полоса контрольной: текст обновляется каждую секунду, кнопки — только при смене состояния (чтобы клик не терялся)
 function examBar() {
   let b = $('#exambar');
-  if (!EXAM) { if (b) b.remove(); examCall(); return; }
+  if (!EXAM) { if (b) b.remove(); examStuckClose(); examCall(); return; }
   if (!b) { b = el('div', { id: 'exambar', class: 'exambar', role: 'status' }, '<span class="t"></span><span class="b"></span>'); document.body.appendChild(b); }
   const left = Date.parse(EXAM.ends_at) - Date.now(), live = EXAM.status === 'active' && left > 0;
   const mm = Math.max(0, Math.floor(left / 60000)), ss = Math.max(0, Math.floor(left / 1000) % 60);
@@ -2987,19 +3178,20 @@ function examBar() {
   const st = (live ? 'live' : 'off') + (document.fullscreenElement ? '-fs' : '');
   if (b.dataset.st === st) return;
   b.dataset.st = st;
-  if (design() === 'new') { homeRefresh(); lesExam(live); }   // вошёл, завершил или вышло время
+  if (live) LES_OVER.delete(EXAM.section_id);
+  else {   // ответы, которые не дошли, уже не примут: окно «не завершена» ни к чему, а сообщения под ответами меняются
+    LES_OVER.add(EXAM.section_id); examStuckClose();
+    Object.values(SRV_BOX).forEach(x => { if (x.box.isConnected && !x.box.hidden && srvState(x.s.id) === 'kept') srvSay(x.s, x.box, x.note); });
+  }
+  if (design() === 'new') { homeRefresh(); lesExam(); }   // вошёл, завершил или вышло время
   const btns = $('.b', b); btns.innerHTML = '';
   if (!live) { if (inSEB()) btns.appendChild(sebQuitBtn()); return barHeight(); }
   if (document.fullscreenEnabled && !document.fullscreenElement) btns.appendChild(el('button', { on: { click: () => document.documentElement.requestFullscreen().catch(() => {}) } }, 'На весь экран'));
-  btns.appendChild(el('button', { on: { click: async () => {
+  btns.appendChild(el('button', { class: 'exEnd', on: { click: () => {
+    if (examEnding) return;
     const none = design() === 'new' ? examLeft(EXAM.section_id).left : 0;
-    if (!confirm('Завершить контрольную? ' + (none ? 'Без ответа ' + plural(none, 'осталась ', 'осталось ', 'осталось ') + none + ' ' + plural(none, 'задача', 'задачи', 'задач') + '. ' : '') + 'После этого сдавать её задачи будет нельзя.')) return;
-    await examFlush();
-    const { error } = await sb.rpc('exam_finish', { p_exam: EXAM.exam_id }).then(r => r, e => ({ error: e }));
-    if (error) return toast(errText(error));
-    EXAM.status = 'finished'; EXAMS = null; examBar();
-    if (design() === 'new' && CUR && isCtrlLesson(CUR) && CUR.mod.sectionId === EXAM.section_id && $('#main > .n-end')) lesEnd(); else toast('Контрольная завершена');
-  } } }, 'Завершить'));
+    if (confirm('Завершить контрольную? ' + (none ? 'Без ответа ' + plural(none, 'осталась ', 'осталось ', 'осталось ') + none + ' ' + plural(none, 'задача', 'задачи', 'задач') + '. ' : '') + 'После этого сдавать её задачи будет нельзя.')) examFinish('sure');
+  } } }, examEnding ? 'Отправляем ответы…' : 'Завершить'));
   barHeight();
 }
 function startExamMode(ex) {
@@ -3132,13 +3324,18 @@ async function allRowsWide(make, page = 1000, wide = 6) {
   }
 }
 let TD = null;   // данные панели: roster, profiles, best (v_best), сроки, группы, ссылки, устные проверки — только то, что разрешает RLS
+// ключи таблиц: страницами без устойчивого порядка строки терялись бы или повторялись. Всё, что влияет на оценку, читается
+// целиком: из этих же данных сайт собирает официальный снимок ведомости при закрытии группы
+const TD_KEYS = { roster: ['email', 'course'], profiles: ['user_id'], deadlines: ['section_id'], extensions: ['user_id', 'section_id'], groups: ['group_name'], teacher_groups: ['email', 'group_name'],
+  group_deadlines: ['group_name', 'section_id'], group_invites: ['group_name'], oral_checks: ['user_id', 'item'], bonus_points: ['user_id'], group_closures: ['id'], final_grades: ['closure_id', 'email'] };
 async function teacherData(force) {
   if (TD && !force && Date.now() - TD.at < 60000) return TD;
   const names = ['roster', 'profiles', 'v_best', 'deadlines', 'extensions', 'groups', 'teacher_groups', 'group_deadlines', 'group_invites', 'oral_checks', 'bonus_points', 'group_closures', 'final_grades'];
   const res = await Promise.all(names.map(t => t === 'v_best' ? allRowsWide(() => sb.from(t).select('*').order('user_id').order('step_id'))
-    : t === 'final_grades' ? allRows(() => sb.from(t).select('*').order('closure_id').order('email')) : sb.from(t).select('*').limit(100000)).concat(
+    : allRows(() => TD_KEYS[t].reduce((q, k) => q.order(k), sb.from(t).select('*')))).concat(
     [sb.from('enrollment_requests').select('*').eq('status', 'pending').order('created_at').limit(1000)]));
-  for (const x of res.slice(0, names.length - 2)) if (x.error) throw x.error;   // снимков закрытия может не быть в старой схеме (до миграции v16) — это не ошибка панели
+  // снимков закрытия может не быть в старой схеме (до миграции v16) — это не ошибка панели; любая другая ошибка — ошибка
+  res.slice(0, names.length).forEach((x, i) => { if (x.error && !(i >= names.length - 2 && ['42P01', 'PGRST205'].includes(x.error.code))) throw x.error; });
   const all = res.map((x, i) => i >= names.length - 2 && x.error ? [] : x.data);
   // этот курс: группы курса, строки списка курса, назначения и ссылки — на группы курса
   const groups = all[5].filter(g => (g.course || 'mobak') === COURSE), gset = new Set(groups.map(g => g.group_name));
@@ -5495,7 +5692,7 @@ function menu() {
     item('Все курсы', () => { location.href = PLATFORM; });
     item('Справка', helpModal);
     item('Как обрабатываются данные', privacyModal);
-    if (ME) item('Выйти (' + esc(ME.email) + ')', async () => { await sb.auth.signOut(); forgetLocal(); location.href = PLATFORM; });
+    if (ME) item('Выйти (' + esc(ME.email) + ')', () => signOut(() => { location.href = PLATFORM; }));
   } else {
     item('Сменить имя', () => askName(true));
     item('Сохранить прогресс в файл', () => download(COURSE_NAME.replace(/[^\p{L}\p{N}-]+/gu, '_') + '_прогресс_' + S.name.replace(/[^\p{L}\p{N}]+/gu, '_') + '.json', JSON.stringify(S)));
@@ -5989,8 +6186,7 @@ const LES_OVER = new Set();
 const lesOver = c => isCtrlLesson(c.l) && LES_OVER.has(c.l.mod.sectionId);
 const examSteps = sec => LESSONS.filter(l => isCtrlLesson(l) && l.mod.sectionId === sec).flatMap(l => l.steps.filter(isTask));
 function examLeft(sec) { const all = examSteps(sec), left = all.filter(s => !((S.steps[s.id] || {}).kt || {}).n).length; return { all: all.length, left }; }
-function lesExam(live) {
-  if (live) LES_OVER.delete(EXAM.section_id); else LES_OVER.add(EXAM.section_id);
+function lesExam() {
   if (!CUR || !$('#main > .n-end')) return;
   lesPaintAll();
   if ($('#main').classList.contains('n-fin')) lesEndDraw();
@@ -6059,7 +6255,7 @@ function lesPaint(c) {
   } else if (code && v) {
     c.idle.innerHTML = '<b>' + esc((($('.ttl', box) || {}).textContent || '').replace(/^Не пройден.*/, 'Пока неверно')) + '</b>' +
       (c.card.dataset.view === 'res' ? '' : 'Подробности во вкладке «Результат»');
-  } else c.idle.textContent = v === 'sent' && !shown ? 'Ответ отправлен' : lesIdle(c);
+  } else c.idle.textContent = v === 'sent' && !shown ? { way: 'Отправляем ответ…', kept: 'Сервер ещё не получил ответ', no: 'Ответ не принят', ok: 'Ответ отправлен' }[srvState(s.id)] : lesIdle(c);
   c.idle.hidden = !code && shown;
   if (spent || over) c.card.querySelectorAll('.n-body input, .n-body select, .n-body textarea, .parsons button').forEach(i => { i.disabled = true; });
   c.next.textContent = c.meta.num === c.l.steps.length ? 'Закончить урок' : 'Дальше';
@@ -6295,8 +6491,10 @@ function lesEndDraw() {
   box.innerHTML = '<h1 class="n-q short" tabindex="-1">' + head + '</h1>' + (lead ? '<p class="n-lead">' + lead + '</p>' : '') + (n ? '<ul></ul>' : '') + '<div class="n-row"></div>';
   left.forEach(c => { const li = el('li'); li.append(el('a', { href: '#' + l.key + '/' + c.meta.num, on: { click: e => { e.preventDefault(); lesGo(c.meta.num); } } }, esc(lesNo(c) + ': ' + c.name))); $('ul', box).append(li); });
   if (over) {
-    const done = sum.all - sum.left;
-    box.innerHTML = '<h1 class="n-q short" tabindex="-1">Контрольная завершена</h1><p class="n-lead">' + (done ? 'Вы ответили на ' + done + ' ' + plural(done, 'задачу', 'задачи', 'задач') + ' из ' + sum.all + '. ' : 'Ответов нет. ') +
+    // время вышло, а ответ ещё в пути или лежит на устройстве: отвеченным его не называем
+    const lost = examSteps(l.mod.sectionId).filter(s => ['way', 'kept'].includes(srvState(s.id))).length, done = Math.max(0, sum.all - sum.left - lost);
+    box.innerHTML = '<h1 class="n-q short" tabindex="-1">Контрольная завершена</h1><p class="n-lead">' + (done ? 'Вы ответили на ' + done + ' ' + plural(done, 'задачу', 'задачи', 'задач') + ' из ' + sum.all + '. ' : lost ? '' : 'Ответов нет. ') +
+      (lost ? 'Сервер не получил ' + lost + ' ' + plural(lost, 'ответ', 'ответа', 'ответов') + '. Позовите преподавателя и не закрывайте страницу. ' : '') +
       'Больше ответы не принимаются.' + (done ? ' Баллы появятся в кабинете после проверки на сервере, она идёт раз в час.' : '') + '</p><div class="n-row"><a class="n-btn" href="#me">Мои баллы</a><a class="n-plan" href="#">К плану</a></div>';
     return;
   }
