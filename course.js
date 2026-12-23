@@ -23,7 +23,11 @@ KP.ready(async () => {
     main.appendChild(el('div', { class: 'facts' }, [[data.modules.length, KP.plural(data.modules.length, 'модуль', 'модуля', 'модулей')], [lessons, KP.plural(lessons, 'урок', 'урока', 'уроков')],
       [tasks, KP.plural(tasks, 'задача', 'задачи', 'задач')], [data.total, KP.plural(data.total, 'балл', 'балла', 'баллов')]].map(([n, t]) => '<div><b>' + n + '</b><span>' + t + '</span></div>').join('')));
   }
-  main.insertBefore(el('div', { class: 'cbanner' }, KP.coverHtml(c)), main.children[1]);
+  if (KP.isNew) {   // название курса — на цветном поле во всю ширину, как на главной курса; обложки нет
+    const field = el('section', { class: 'n-now' }, '<div class="n-in"></div>');
+    field.firstChild.append(...main.children);
+    m.insertBefore(field, wrap); wrap.classList.add('n-in');
+  } else main.insertBefore(el('div', { class: 'cbanner' }, KP.coverHtml(c)), main.children[1]);
   if (c.teacher) main.appendChild(el('p', {}, '<b>Преподаватель:</b> ' + esc(c.teacher)));
   if (c.about && c.about.length) main.appendChild(el('section', {}, '<h2>О курсе</h2>' + c.about.map(p => '<p>' + esc(p) + '</p>').join('')));
   if (c.audience) main.appendChild(el('section', {}, '<h2>Кому подойдёт</h2><p>' + esc(c.audience) + '</p>'));

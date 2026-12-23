@@ -11,6 +11,7 @@ KP.ready(async () => {
     if (s.user && !s.needMfa && j && j.code && Date.now() - j.at < 2 * 864e5) { location.replace('courses/mobak/'); return; }
   } catch (e) {}
   m.innerHTML = '';
+  if (KP.isNew) return newHome(s);
 
   // ---------- приветствие ----------
   const hero = el('section', { class: 'hero' });
@@ -102,7 +103,17 @@ KP.ready(async () => {
     '<div><h3>Запись на курс</h3><p class="small">По ссылке преподавателя для вашей группы — сразу. Без ссылки — заявкой: её рассматривает преподаватель.</p></div>' +
     '<div><h3>Учёба</h3><p class="small">Уроки, задачи и контрольные. Решения проверяются в браузере и на сервере, баллы и сроки — в кабинете курса.</p></div>'));
 
-  const FAQ = [
+  m.appendChild(el('div', { class: 'section-h', id: 'faq' }, '<h2>Частые вопросы</h2>'));
+  m.appendChild(faqList());
+
+  const contact = KP.CONFIG && KP.CONFIG.platform && KP.CONFIG.platform.contact;
+  m.appendChild(el('section', { class: 'card teach' }, '<h2>Преподавателям</h2><p>Свой курс на платформе: уроки и задачи с проверкой в браузере, группы и запись по ссылке, сроки, ведомость с баллами модулей вуза, устные проверки, контрольные на паре в Safe Exam Browser.</p>' +
+    (contact ? '<a class="btn" href="mailto:' + esc(contact) + '">Написать нам</a>' : '<p class="small">Напишите руководителю платформы — добавим курс в каталог.</p>')));
+
+  if (location.hash) { const t = document.getElementById(location.hash.slice(1)); if (t) t.scrollIntoView(); }
+
+  function faqList() {
+    const FAQ = [
     ['Нужно ли что-то устанавливать?', 'Нет. Код на Python запускается и проверяется прямо в браузере — на ноутбуке, планшете и телефоне. Для контрольной на паре преподаватель может попросить Safe Exam Browser.'],
     ['Не приходит письмо с кодом', 'Подождите пару минут и проверьте папки «Спам» и «Промоакции». Код можно запросить снова через минуту. Если письма нет совсем — проверьте почту на опечатки или напишите преподавателю.'],
     ['Как записаться на курс?', 'Проще всего — по ссылке преподавателя для вашей группы: после входа вы сразу в группе. Если ссылки нет, откройте страницу курса и подайте заявку — преподаватель добавит вас в группу.'],
@@ -110,12 +121,73 @@ KP.ready(async () => {
     ['Забыл пароль', 'На странице входа нажмите «Забыли пароль?»: придёт код на почту, по нему вы войдёте и сразу зададите новый пароль.'],
     ['Кто видит мои ответы и баллы?', 'Вы, преподаватель и ассистент вашей группы, руководитель курса. Другие студенты видят только таблицу лидеров — и ваше имя в ней, только если вы сами это включили. Подробнее — на странице «Обработка данных».'],
   ];
-  m.appendChild(el('div', { class: 'section-h', id: 'faq' }, '<h2>Частые вопросы</h2>'));
-  m.appendChild(el('div', { class: 'faq' }, FAQ.map(([q, a]) => '<details><summary>' + esc(q) + '</summary><p>' + esc(a) + '</p></details>').join('')));
+    return el('div', { class: 'faq' }, FAQ.map(([q, a]) => '<details><summary>' + esc(q) + '</summary><p>' + esc(a) + '</p></details>').join(''));
+  }
 
-  const contact = KP.CONFIG && KP.CONFIG.platform && KP.CONFIG.platform.contact;
-  m.appendChild(el('section', { class: 'card teach' }, '<h2>Преподавателям</h2><p>Свой курс на платформе: уроки и задачи с проверкой в браузере, группы и запись по ссылке, сроки, ведомость с баллами модулей вуза, устные проверки, контрольные на паре в Safe Exam Browser.</p>' +
-    (contact ? '<a class="btn" href="mailto:' + esc(contact) + '">Написать нам</a>' : '<p class="small">Напишите руководителю платформы — добавим курс в каталог.</p>')));
-
-  if (location.hash) { const t = document.getElementById(location.hash.slice(1)); if (t) t.scrollIntoView(); }
+  /* ---------- новый вид «Сборка»: цветное поле «что делать», под ним курсы и частые вопросы ---------- */
+  async function newHome(s) {
+    const ROLE = { teacher: 'Вы преподаватель курса.', admin: 'Вы руководитель курса.', assistant: 'Вы ассистент курса.' };
+    const field = el('section', { class: 'n-now', id: 'my' }, '<div class="n-in"></div>'), box = field.firstChild;
+    const rest = el('div', { class: 'n-in n-home' });
+    m.append(field, rest);
+    const first = s.user ? KP.nameOf(s.user).first : '', hello = s.user ? (first ? 'Здравствуйте, ' + first : 'Здравствуйте') : '';
+    const fill = (title, text, button, note) => {
+      box.innerHTML = (hello ? '<p class="n-hello">' + esc(hello) + '</p>' : '') + '<h1>' + esc(title) + '</h1>' + (text ? '<p class="n-lead">' + esc(text) + '</p>' : '');
+      if (!button && !note) return;
+      const r = el('div', { class: 'n-row' });
+      if (button) r.appendChild(el('a', { class: 'n-btn', href: button[1] }, esc(button[0])));
+      if (note) r.appendChild(el('p', { class: 'n-note' }, esc(note)));
+      box.appendChild(r);
+    };
+    if (!s.user) fill('Уроки и задачи в одном месте', 'Читайте уроки, решайте задачи и смотрите свои баллы. Всё открывается в браузере, на телефоне и на компьютере.',
+      sb && ['Войти', KP.loginUrl()], sb && 'Впервые здесь? Откройте ссылку, которую прислал преподаватель.');
+    else if (s.needMfa) fill('Подтвердите вход', 'Введите код из приложения-аутентификатора, без этого курсы закрыты.', ['Ввести код', KP.loginUrl({ mfa: '1' })]);
+    else fill('Ваши курсы', 'Загружаем…');
+    const wait = el('div', { class: 'loading' }, 'Загрузка…');
+    rest.appendChild(wait);
+    const signed = !!(sb && s.user && !s.needMfa);
+    let mineErr = null;
+    const [cat, mine, pr] = await Promise.all([KP.catalog(), KP.myCourses().catch(e => { mineErr = e; return []; }),
+      signed ? sb.rpc('my_progress') : { data: [] }]).finally(() => wait.remove());
+    const prog = Object.fromEntries((pr.data || []).map(x => [x.course, x]));
+    const bySlug = Object.fromEntries(cat.courses.map(c => [c.slug, c]));
+    const page = c => 'course.html?c=' + encodeURIComponent(c.slug);
+    const points = p => p && p.total ? 'Набрано ' + String(Math.round(p.points * 10) / 10).replace('.', ',') + ' из ' + p.total + ' баллов.' : '';
+    // что за курс у человека: состояние, строка о нём и куда ведёт кнопка
+    const view = x => {
+      const c = bySlug[x.course];
+      if (x.status === 'pending') return { c, title: 'Заявка ждёт преподавателя', text: c.title + '. Курс откроется, когда преподаватель добавит вас в группу.', button: ['Посмотреть заявку', page(c)] };
+      if (x.status === 'rejected') return { c, title: 'Заявка отклонена', text: c.title + '. На странице курса написано, что делать дальше.', button: ['Открыть страницу курса', page(c)] };
+      const staff = !!ROLE[x.role], group = x.group_name && !staff ? 'Группа ' + x.group_name + '.' : '';
+      const text = staff ? ROLE[x.role] : [group, points(prog[x.course])].filter(Boolean).join(' ');
+      if (!c.path) return { c, title: c.title, text: (text + ' Материалы курса появятся здесь позже.').trim(), button: ['Открыть страницу курса', page(c)] };
+      return { c, title: c.title, text, button: staff && !/^https:/.test(c.path) ? ['Открыть кабинет', c.path + '#teacher'] : [staff ? 'Открыть курс' : 'Продолжить', c.path] };
+    };
+    // сверху — курс, который человек ведёт или проходит; заявки — после
+    const rank = x => x.status === 'enrolled' ? (ROLE[x.role] ? 0 : 1) : x.status === 'pending' ? 2 : 3;
+    const own = mine.filter(x => bySlug[x.course]).sort((a, b) => rank(a) - rank(b)).map(view);
+    if (signed) {
+      if (mineErr) fill('Не удалось загрузить ваши курсы', 'Проверьте интернет и откройте страницу ещё раз.', ['Обновить', location.pathname]);
+      else if (!own.length) fill('Вы пока не записаны на курс', 'Откройте ссылку, которую прислал преподаватель. Или выберите курс ниже и подайте заявку.');
+      else fill(own[0].title, own[0].text, own[0].button);
+    }
+    const row = (href, title, lines) => el('a', { class: 'n-course', href }, '<b>' + esc(title) + '</b>' + lines.filter(Boolean).map(t => '<span>' + esc(t) + '</span>').join(''));
+    const section = (title, id, list) => {
+      rest.appendChild(el('h2', { id }, title));
+      list.forEach(x => rest.appendChild(x));
+    };
+    if (own.length > 1) section('Ещё ваши курсы', 'mine', own.slice(1).map(v => row(v.button[1], v.c.title, [v.title === v.c.title ? v.text : v.title])));
+    const taken = new Set(own.map(v => v.c.slug));
+    const card = c => row(page(c), c.title, [[c.term, c.teacher && 'Преподаватель ' + c.teacher].filter(Boolean).join('. '), c.summary]);
+    const list = st => cat.courses.filter(c => c.status !== 'hidden' && (c.status || 'open') === st && !taken.has(c.slug)).map(card);
+    const open = list('open'), soon = list('soon'), old = list('archived');
+    if (open.length || !own.length) section(own.length ? 'Другие курсы' : 'Курсы', 'catalog', open.length ? open : [el('p', {}, 'Сейчас набора нет.')]);
+    if (soon.length) section('Скоро начнутся', 'soon', soon);
+    if (old.length) {
+      const d = el('details', { class: 'arch', id: 'archived' }, '<summary>Завершённые курсы</summary>');
+      old.forEach(x => d.appendChild(x)); rest.appendChild(d);
+    }
+    section('Частые вопросы', 'faq', [faqList()]);
+    if (location.hash) { const t = document.getElementById(location.hash.slice(1)); if (t) t.scrollIntoView(); }
+  }
 });

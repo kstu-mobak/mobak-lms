@@ -8,12 +8,39 @@
   const root = document.documentElement;
   // не открываться во фрейме чужого сайта (кликджекинг): на GitHub Pages заголовок frame-ancestors не задать
   if (window.top !== window.self) { root.style.display = 'none'; try { window.top.location = window.location.href; } catch (e) {} }
-  try { const t = localStorage.getItem('kp-theme'); if (t === 'light' || t === 'dark') root.dataset.theme = t; } catch (e) {}
+
+  // Вид «Сборка» — тот же выключатель и те же ключи, что в курсе: ?design=new включает и запоминается, ?design=key|ide выключает.
+  // Тема в новом виде общая с курсом, в прежнем — своя (kp-theme). Всё ставится здесь, в <head>, — до отрисовки.
+  const K = 'mobak-lms-v1', dark = matchMedia('(prefers-color-scheme: dark)');
+  let look = new URLSearchParams(location.search).get('design');
+  try {
+    if (/^(new|key|ide)$/.test(look)) localStorage.setItem(K + '-design', look);
+    else look = localStorage.getItem(K + '-design');
+  } catch (e) {}
+  const isNew = look === 'new';
+  function applyLook() {
+    let t = null;
+    try { t = localStorage.getItem(isNew ? K + '-theme' : 'kp-theme'); } catch (e) {}
+    if (t === 'light' || t === 'dark') root.dataset.theme = t; else delete root.dataset.theme;
+    if (!isNew) return;
+    root.getAttributeNames().forEach(a => { if (a.indexOf('data-ui-') === 0) root.removeAttribute(a); });
+    const u = uiAll();
+    for (const k in u) if (/^[a-z]{1,10}$/.test(k) && /^[a-z0-9]{1,8}$/.test(u[k])) root.setAttribute('data-ui-' + k, u[k]);
+    root.toggleAttribute('data-dark', root.dataset.theme ? root.dataset.theme === 'dark' : dark.matches);
+  }
+  function uiAll() { try { const o = JSON.parse(localStorage.getItem(K + '-ui')); return o && typeof o === 'object' ? o : {}; } catch (e) { return {}; } }
+  if (isNew) {
+    root.dataset.design = 'new';
+    dark.addEventListener && dark.addEventListener('change', applyLook);
+    window.addEventListener('storage', applyLook);                       // сменили в соседней вкладке
+    window.addEventListener('pageshow', e => e.persisted && applyLook());   // вернулись из курса кнопкой «Назад»
+  }
+  applyLook();
 
   // старые ссылки: …/mobak-lms/?join=…, ?design=…, #m1l2, #me (стартовая страница SEB), #teacher, #tools
   if (root.dataset.page === 'home') {
     const q = new URLSearchParams(location.search), h = location.hash.slice(1);
-    if (q.has('join') || q.has('design') || /^(m\d+l\d+|me|teacher|tools)(\/|$)/.test(h)) {
+    if (q.has('join') || (q.has('design') && q.get('design') !== 'new') || /^(m\d+l\d+|me|teacher|tools)(\/|$)/.test(h)) {
       window.KP = { ready() {} };
       location.replace('courses/mobak/' + location.search + location.hash);
       return;
@@ -23,6 +50,7 @@
   const BASE = new URL('.', (document.currentScript && document.currentScript.src) || location.href).href;   // корень сайта
   const NAME = (CONFIG && CONFIG.platform && CONFIG.platform.name) || 'Учебные курсы';
   const ORG = (CONFIG && CONFIG.platform && CONFIG.platform.org) || '';
+  if (isNew) document.head.appendChild(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: BASE + 'assets/fonts/new.css' }));
   const sb = CONFIG && CONFIG.supabase_url && window.supabase
     ? window.supabase.createClient(CONFIG.supabase_url, CONFIG.supabase_anon_key, { auth: { flowType: 'implicit', detectSessionInUrl: true, persistSession: true, autoRefreshToken: true } })
     : null;
@@ -141,18 +169,21 @@
     h.className = 'top';
     h.innerHTML = '<a class="brand" href="' + BASE + '">' + LOGO + '<span>' + esc(NAME) + '</span></a>' +
       '<nav aria-label="Разделы"><a href="' + BASE + '#catalog"' + (active === 'catalog' ? ' aria-current="page"' : '') + '>Курсы</a></nav><div class="grow"></div>' +
-      '<button class="icon" id="themeBtn" aria-label="Светлая или тёмная тема" title="Светлая или тёмная тема">◐</button><span id="authArea" class="row"></span>';
-    $('#themeBtn', h).onclick = setTheme;
+      (isNew ? '<span id="authArea" class="row"></span><button type="button" id="tuneBtn" aria-expanded="' + !!TUNE + '">Настроить</button>'
+        : '<button class="icon" id="themeBtn" aria-label="Светлая или тёмная тема" title="Светлая или тёмная тема">◐</button><span id="authArea" class="row"></span>');
+    $('#' + (isNew ? 'tuneBtn' : 'themeBtn'), h).onclick = isNew ? openTune : setTheme;
     const s = await info(), area = $('#authArea', h);
     if (!sb) return;
+    if (isNew && s.user && !s.needMfa) loadPrefs(s.user);
     if (!s.user) {
+      if (isNew && active === 'catalog' && root.dataset.page === 'home') return;   // на главной «Войти» — большая кнопка
       if (active !== 'login') area.innerHTML = '<a class="btn" href="' + esc(loginUrl()) + '">Войти</a><a class="btn primary hide-sm" href="' + esc(loginUrl({ mode: 'signup' })) + '">Регистрация</a>';
       return;
     }
     $('nav', h).appendChild(el('a', { href: BASE + '#my', 'aria-current': active === 'my' ? 'page' : null }, 'Мои курсы'));
     const admin = !s.needMfa && await isAdmin();
     if (admin) $('nav', h).appendChild(el('a', { href: BASE + 'manage.html', 'aria-current': active === 'manage' ? 'page' : null }, 'Управление'));
-    const b = el('button', { class: 'userbtn', 'aria-haspopup': 'menu', 'aria-expanded': 'false' }, '<span class="av" aria-hidden="true">' + esc(initial(s.user)) + '</span><span class="nm">' + esc(fullName(s.user) || s.user.email) + '</span>');
+    const b = el('button', { class: 'userbtn', 'aria-haspopup': 'menu', 'aria-expanded': 'false' }, '<span class="av" aria-hidden="true">' + esc(initial(s.user)) + '</span><span class="nm">' + esc(fullName(s.user) || s.user.email) + '</span>' + (isNew ? '<span class="n-word">Аккаунт</span>' : ''));
     b.onclick = e => {
       e.stopPropagation();
       const old = $('.dropdown'); if (old) { old.remove(); b.setAttribute('aria-expanded', 'false'); return; }
@@ -165,6 +196,84 @@
     };
     area.appendChild(b);
   }
+  /* «Настроить»: тема, цвет главного и размер текста — те же ключи браузера и та же строка student_prefs, что в курсе
+     (курс при входе берёт настройки из базы, поэтому пишем и туда — иначе выбранное на платформе он бы отменил) */
+  const COLORS = [['sky', 'Небо'], ['lemon', 'Лимон'], ['lilac', 'Сирень'], ['grey', 'Серый']];
+  const small = matchMedia('(max-width: 860px)');
+  let TUNE = null, PREFS = null, USER = null, WANT = null;   // WANT — выбранное до того, как пришли настройки из базы
+  async function loadPrefs(user) {
+    if (USER) return; USER = user;
+    const r = await sb.from('student_prefs').select('*').eq('user_id', user.id).maybeSingle().then(x => x, error => ({ error }));
+    if (r.error) { USER = null; return; }   // не узнали, что в базе, — и не пишем туда
+    PREFS = r.data || {};
+    try {
+      if (PREFS.theme === 'light' || PREFS.theme === 'dark') localStorage.setItem(K + '-theme', PREFS.theme);
+      if (PREFS.ui && typeof PREFS.ui === 'object') localStorage.setItem(K + '-ui', JSON.stringify(PREFS.ui));
+    } catch (e) {}
+    if (WANT) { const w = WANT; WANT = null; setLook(w.theme, w.ui); } else applyLook();   // успел что-то сменить — поверх сохранённого
+    if (TUNE) fillTune();
+  }
+  function savePrefs(patch) {
+    if (!sb || !USER || !PREFS) return;
+    // строка есть, а столбца ui в ней нет — миграции v19 ещё не было: остаётся в браузере
+    if ('ui' in patch && Object.keys(PREFS).length && !('ui' in PREFS)) delete patch.ui;
+    if (!Object.keys(patch).length) return;
+    sb.from('student_prefs').upsert(Object.assign({ user_id: USER.id }, patch), { onConflict: 'user_id' }).then(r => r, () => {});
+  }
+  function setLook(theme, ui) {   // theme: 'light' | 'dark' | '' | undefined (не менять); ui: { color, size } — первое значение убирает ключ
+    if (!PREFS) WANT = { theme: theme !== undefined ? theme : (WANT || {}).theme, ui: ui || (WANT || {}).ui ? Object.assign({}, (WANT || {}).ui, ui) : undefined };
+    const all = Object.assign(uiAll(), ui);
+    for (const [k, first] of [['color', 'sky'], ['size', 'm']]) if (all[k] === first) delete all[k];
+    try {
+      if (theme !== undefined) { if (theme) localStorage.setItem(K + '-theme', theme); else localStorage.removeItem(K + '-theme'); }
+      if (Object.keys(all).length) localStorage.setItem(K + '-ui', JSON.stringify(all)); else localStorage.removeItem(K + '-ui');
+    } catch (e) {}
+    applyLook();
+    savePrefs(Object.assign(ui ? { ui: all } : {}, theme !== undefined ? { theme: theme || null } : {}));
+  }
+  function pick(name, title, list, now, set) {
+    const f = el('fieldset', {}, '<legend>' + title + '</legend><div class="n-opts"></div>');
+    list.forEach(([v, t]) => {
+      const l = el('label', {}, '<input type="radio" name="ui-' + name + '" value="' + v + '"' + (now === v ? ' checked' : '') + '>' +
+        (name === 'color' ? '<span class="n-dot ' + v + '" aria-hidden="true"></span>' : '') + '<span>' + t + '</span>');
+      $('input', l).onchange = () => set(v);
+      $('.n-opts', f).appendChild(l);
+    });
+    return f;
+  }
+  function fillTune() {
+    const keep = TUNE.contains(document.activeElement) && document.activeElement.name, u = uiAll();
+    TUNE.innerHTML = '<header><h2 tabindex="-1">Настроить</h2></header>';
+    $('header', TUNE).appendChild(el('button', { type: 'button', class: 'link', on: { click: closeTune } }, 'Закрыть'));
+    TUNE.append(
+      pick('theme', 'Тема', [['', 'Как в системе'], ['light', 'Светлая'], ['dark', 'Тёмная']], root.dataset.theme || '', v => setLook(v)),
+      pick('color', 'Цвет главного', COLORS, u.color || 'sky', v => setLook(undefined, { color: v })),
+      pick('size', 'Размер текста', [['m', 'Обычный'], ['l', 'Крупный']].concat(small.matches ? [] : [['xl', 'Для проектора']]), u.size || 'm', v => setLook(undefined, { size: v })),
+      el('p', { class: 'n-hint' }, 'Меняется сразу и запоминается. Так же будет выглядеть и курс.'),
+      el('button', { type: 'button', class: 'link', on: { click: () => { setLook('', { color: 'sky', size: 'm' }); fillTune(); $('h2', TUNE).focus(); } } }, 'Вернуть как было вначале'),
+      el('button', { type: 'button', class: 'link', on: { click: leaveNew } }, 'Прежний вид сайта'));   // пока новый вид на просмотре
+    if (keep) { const i = TUNE.querySelector('input[name="' + keep + '"]:checked'); if (i) i.focus(); }
+  }
+  function closeTune() {
+    if (!TUNE) return;
+    const back = TUNE.contains(document.activeElement), b = $('#tuneBtn');
+    TUNE.remove(); TUNE = null;
+    if (b) { b.setAttribute('aria-expanded', 'false'); if (back) b.focus(); }
+  }
+  function openTune() {
+    if (TUNE) return closeTune();
+    TUNE = el('section', { class: 'n-tune', role: 'dialog', 'aria-label': 'Настроить' });
+    document.body.appendChild(TUNE); fillTune();
+    $('#tuneBtn').setAttribute('aria-expanded', 'true'); $('h2', TUNE).focus();
+  }
+  function leaveNew() {
+    try { localStorage.removeItem(K + '-design'); } catch (e) {}
+    const q = new URLSearchParams(location.search); q.delete('design');   // без ?design=new, иначе он вернётся
+    history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : '') + location.hash);
+    location.reload();
+  }
+  if (isNew) document.addEventListener('keydown', e => { if (e.key === 'Escape' && TUNE) { e.preventDefault(); closeTune(); } });
+
   function footer() {
     const f = $('#foot');
     if (!f) return;
@@ -333,6 +442,9 @@
     document.readyState === 'loading' ? document.addEventListener('DOMContentLoaded', run) : run();
   }
 
+  // у страницы «не найдено» своего скрипта нет: шапку нового вида ставим отсюда
+  if (isNew && root.dataset.page === '404') document.addEventListener('DOMContentLoaded', () => header(''));
+
   window.KP = { CONFIG, BASE, NAME, ORG, sb, $, el, esc, toast, plural, fmtDate, errText, safeNext, loginUrl, info, requireUser, fullName, initial,
-                signOut, forgetLocal, header, footer, pwScore, pwned, pwField, checkNewPassword, nameFields, nameOf, captcha, catalog, courseCard, coverHtml, COVERS, STATUS, myCourses, isAdmin, ready };
+                signOut, forgetLocal, isNew, header, footer, pwScore, pwned, pwField, checkNewPassword, nameFields, nameOf, captcha, catalog, courseCard, coverHtml, COVERS, STATUS, myCourses, isAdmin, ready };
 })();

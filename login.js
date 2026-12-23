@@ -45,7 +45,23 @@ KP.ready(async () => {
 
   function saveJoin(j) { try { localStorage.setItem(JKEY, JSON.stringify(Object.assign({}, j, { at: Date.now() }))); } catch (e) {} }
   function done() { location.replace(next); }
-  function say(cls, html) { let r = $('.result', box); if (!r) { r = el('div', { class: 'result', role: 'alert', 'aria-live': 'polite' }); box.appendChild(r); } r.className = 'result note ' + cls; r.innerHTML = html; r.hidden = !html; }
+  function say(cls, html, at) {
+    let r = $('.result', box);
+    if (!r) { r = el('div', { class: 'result', id: 'authMsg', role: 'alert', 'aria-live': 'polite' }); box.appendChild(r); }
+    r.className = 'result note ' + cls; r.innerHTML = html; r.hidden = !html;
+    if (KP.isNew) place(r, at);
+  }
+  // новый вид: сообщение — сразу под полем, о котором оно (at); без поля — перед главной кнопкой
+  function place(r, at) {
+    clearBad();
+    const after = at && (at.closest('label') || (at.parentNode === box ? at : at.closest('.auth-card > *')));
+    if (after) after.after(r);
+    else { const b = $('button.primary', box); if (b) b.before(r); else box.appendChild(r); }
+    if (!at || !at.matches('input')) return;
+    at.setAttribute('aria-invalid', 'true'); at.setAttribute('aria-describedby', r.id);
+    at.addEventListener(at.type === 'checkbox' ? 'change' : 'input', clearBad, { once: true });
+  }
+  function clearBad() { box.querySelectorAll('[aria-invalid]').forEach(i => { i.removeAttribute('aria-invalid'); i.removeAttribute('aria-describedby'); }); }
   function head(title, lead) {
     box.innerHTML = '<h1>' + esc(title) + '</h1>' + (lead ? '<p class="muted" style="margin:0">' + lead + '</p>' : '');
     if (urlErr) { say('bad', esc(urlErr)); urlErr = ''; }
@@ -84,8 +100,8 @@ KP.ready(async () => {
     const btn = el('button', { class: 'primary wide' }, 'Войти');
     const go = async () => {
       const e = em.value.trim().toLowerCase();
-      if (!validEmail(e)) { em.focus(); return say('bad', 'Введите почту.'); }
-      if (!pw.inp.value) { pw.inp.focus(); return say('bad', 'Введите пароль — или войдите по коду из письма.'); }
+      if (!validEmail(e)) { em.focus(); return say('bad', 'Введите почту.', em); }
+      if (!pw.inp.value) { pw.inp.focus(); return say('bad', 'Введите пароль — или войдите по коду из письма.', pw.inp); }
       let captchaToken;
       try { captchaToken = await ts.token(); } catch (x) { return say('bad', 'Подтвердите, что вы не робот.'); }
       const fk = 'kp-fails:' + e, fails = +(sessionStorage.getItem(fk) || 0), until = +(sessionStorage.getItem(fk + ':until') || 0);
@@ -96,7 +112,7 @@ KP.ready(async () => {
       if (error && /invalid login credentials/i.test(error.message || '')) {
         try { sessionStorage.setItem(fk, fails + 1); if (fails + 1 >= 3) sessionStorage.setItem(fk + ':until', Date.now() + Math.min(300, 5 * 2 ** (fails - 2)) * 1000); } catch (x) {}
       } else if (!error) { try { sessionStorage.removeItem(fk); sessionStorage.removeItem(fk + ':until'); } catch (x) {} }
-      if (error) { pw.inp.select(); return say('bad', /invalid login credentials/i.test(error.message || '') ? 'Неверная почта или пароль. Пароля нет или забыли — войдите по коду из письма.' : 'Не получилось войти: ' + esc(KP.errText(error)) + '.'); }
+      if (error) { pw.inp.select(); return say('bad', /invalid login credentials/i.test(error.message || '') ? 'Неверная почта или пароль. Пароля нет или забыли — войдите по коду из письма.' : 'Не получилось войти: ' + esc(KP.errText(error)) + '.', /invalid login credentials/i.test(error.message || '') ? pw.inp : null); }
       afterSignIn();
     };
     em.addEventListener('keydown', e => { if (e.key === 'Enter') pw.inp.focus(); });
@@ -116,7 +132,7 @@ KP.ready(async () => {
     const em = emailInput(email), cap = el('div'), ts = KP.captcha(cap), btn = el('button', { class: 'primary wide' }, 'Получить код');
     const go = async () => {
       const e = em.value.trim().toLowerCase();
-      if (!validEmail(e)) { em.focus(); return say('bad', 'Введите почту.'); }
+      if (!validEmail(e)) { em.focus(); return say('bad', 'Введите почту.', em); }
       busy(btn, true, 'Отправляем…');
       const ok = await sendCode(e, ts);
       busy(btn, false, 'Получить код');
@@ -162,10 +178,10 @@ KP.ready(async () => {
     other.onclick = () => { clearInterval(timer); why === 'up' ? viewSignup(email) : viewCodeEmail(email, why); };
     const verify = async () => {
       const token = code.value.replace(/\D/g, '');
-      if (token.length < 6) return say('bad', 'Введите код из письма полностью.');
+      if (token.length < 6) return say('bad', 'Введите код из письма полностью.', code);
       busy(ok, true, 'Проверяем…');
       const { error } = await sb.auth.verifyOtp({ email, token, type: 'email' });
-      if (error) { busy(ok, false, 'Подтвердить'); code.select(); return say('bad', esc(KP.errText(error)) + '.'); }
+      if (error) { busy(ok, false, 'Подтвердить'); code.select(); return say('bad', esc(KP.errText(error)) + '.', code); }
       clearInterval(timer);
       if (why === 'reset') next = KP.BASE + 'account.html?' + new URLSearchParams({ next }) + '#password';
       afterSignIn(why === 'up');
@@ -190,13 +206,13 @@ KP.ready(async () => {
     try { $('input', cons).checked = !!localStorage.getItem('mobak-lms-v1-consent'); } catch (e) {}
     const consented = () => {
       if ($('input', cons).checked) { try { localStorage.setItem('mobak-lms-v1-consent', new Date().toISOString()); } catch (e) {} return true; }
-      say('bad', 'Отметьте согласие на обработку данных.'); return false;
+      say('bad', 'Отметьте согласие на обработку данных.', $('input', cons)); return false;
     };
     const cap = el('div'), ts = KP.captcha(cap), btn = el('button', { class: 'primary wide' }, join ? 'Записаться' : 'Получить код');
     const go = async () => {
       const n = nf.value(), e = em.value.trim().toLowerCase();
-      if (n.error) { n.input.focus(); return say('bad', esc(n.error) + '.'); }
-      if (!validEmail(e)) { em.focus(); return say('bad', 'Введите почту.'); }
+      if (n.error) { n.input.focus(); return say('bad', esc(n.error) + '.', n.input); }
+      if (!validEmail(e)) { em.focus(); return say('bad', 'Введите почту.', em); }
       if (!consented()) return;
       const data = { full_name: n.full, last_name: n.last, first_name: n.first, middle_name: n.middle, consent_at: new Date().toISOString() };
       if (join) { data.invite = join.code; saveJoin(Object.assign({}, join, { name: n.full, last: n.last, first: n.first, middle: n.middle })); }
@@ -230,10 +246,10 @@ KP.ready(async () => {
     const btn = el('button', { class: 'primary wide' }, 'Сохранить и продолжить');
     btn.onclick = async () => {
       const a = p1.inp.value;
-      if (a !== p2.inp.value) { p2.inp.focus(); return say('bad', 'Пароли не совпадают.'); }
+      if (a !== p2.inp.value) { p2.inp.focus(); return say('bad', 'Пароли не совпадают.', p2.inp); }
       busy(btn, true, 'Проверяем…');
       const bad = await KP.checkNewPassword(a, user.email);
-      if (bad) { busy(btn, false, 'Сохранить и продолжить'); return say('bad', esc(bad) + '.'); }
+      if (bad) { busy(btn, false, 'Сохранить и продолжить'); return say('bad', esc(bad) + '.', p1.inp); }
       const { error } = await sb.auth.updateUser({ password: a, data: { has_password: true } });
       busy(btn, false, 'Сохранить и продолжить');
       if (error) return say('bad', 'Пароль не сохранён: ' + esc(KP.errText(error)) + '.');
@@ -254,7 +270,7 @@ KP.ready(async () => {
       const { data, error } = await sb.rpc('mfa_recover', { p_code: code.value });
       busy(ok, false, 'Войти');
       if (error) return say('bad', esc(KP.errText(error)) + '.');
-      if (!data) { code.select(); return say('bad', 'Код не подошёл: неверный или уже использован.'); }
+      if (!data) { code.select(); return say('bad', 'Код не подошёл: неверный или уже использован.', code); }
       await sb.auth.refreshSession().catch(() => {});
       await KP.info(true);
       KP.toast('Второй фактор снят — включите его заново');
@@ -281,11 +297,11 @@ KP.ready(async () => {
     const ok = el('button', { class: 'primary wide' }, 'Подтвердить');
     const verify = async () => {
       const c = code.value.replace(/\D/g, '');
-      if (c.length !== 6) return say('bad', 'Код из приложения — 6 цифр.');
+      if (c.length !== 6) return say('bad', 'Код из приложения — 6 цифр.', code);
       busy(ok, true, 'Проверяем…');
       const { error: e2 } = await sb.auth.mfa.challengeAndVerify({ factorId: fid, code: c });
       busy(ok, false, 'Подтвердить');
-      if (e2) { code.select(); return say('bad', esc(KP.errText(e2)) + '.'); }
+      if (e2) { code.select(); return say('bad', esc(KP.errText(e2)) + '.', code); }
       await KP.info(true); done();
     };
     code.addEventListener('input', () => { code.value = code.value.replace(/\D/g, '').slice(0, 6); if (code.value.length === 6) verify(); });

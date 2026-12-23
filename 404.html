@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="ru">
+<html lang="ru" data-page="404">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%228%22 fill=%22%235b3df5%22/%3E%3Crect x=%227%22 y=%227%22 width=%228%22 height=%228%22 rx=%222%22 fill=%22%23ffc93c%22/%3E%3Crect x=%2217%22 y=%2217%22 width=%228%22 height=%228%22 rx=%222%22 fill=%22%23ffc93c%22/%3E%3Crect x=%2217%22 y=%227%22 width=%228%22 height=%228%22 rx=%222%22 fill=%22%23fff%22 opacity=%22.3%22/%3E%3Crect x=%227%22 y=%2217%22 width=%228%22 height=%228%22 rx=%222%22 fill=%22%23fff%22 opacity=%22.3%22/%3E%3C/svg%3E">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; base-uri 'none'">
 <title>Страница не найдена</title>
 <style>
   :root { color-scheme: light dark; --bg: #f6f5fb; --panel: #fff; --text: #19162e; --muted: #5e5a78; --line: #d3cfe4; --accent: #5b3df5; --on: #fff; --bit: #ffc93c; }
@@ -26,9 +26,13 @@
   @keyframes rise { from { opacity: 0; transform: translateY(10px); } }
   @keyframes lit { from { transform: scale(.6); opacity: .3; } }
   @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+  header:empty { display: none; }
 </style>
+<link rel="stylesheet" href="/mobak-lms/new.css">
+<script src="/mobak-lms/platform.js"></script>
 </head>
 <body>
+<header id="top"></header>
 <main>
   <!-- 0x04 = 0000 0100: горит один бит -->
   <div class="bits" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i class="on"></i><i></i><i></i></div>
